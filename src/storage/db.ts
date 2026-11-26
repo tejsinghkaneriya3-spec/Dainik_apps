@@ -300,6 +300,8 @@ const initialSettings: AppSettings = {
   accentColor: 'indigo',
   language: 'hi',
   appLockPin: '',
+  biometricEnabled: false,
+  biometricCredentialId: '',
   enableNotifications: true,
   widgetsOrder: ['tasks', 'expenses', 'notes', 'summary', 'productivity'],
   adMob: DEFAULT_ADMOB_CONFIG,

@@ -146,6 +146,9 @@ export interface AppSettings {
   accentColor: string;
   language: 'hi' | 'en';
   appLockPin: string;
+  biometricEnabled?: boolean;
+  biometricCredentialId?: string;
+  biometricEnrolledAt?: number;
   enableNotifications: boolean;
   widgetsOrder: string[];
   adMob: AdMobSettings;

@@ -3,6 +3,7 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import { Navbar } from './components/Navbar';
 import { UniversalSearchModal } from './components/UniversalSearchModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { BiometricLockScreen } from './components/BiometricLockScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { ProductivityScreen } from './screens/ProductivityScreen';
 import { ToolsScreen } from './screens/ToolsScreen';
@@ -46,7 +47,11 @@ export default function App() {
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
-  const [settings, setSettings] = useState<AppSettings>(db.getSettings());
+  const [settings, setSettings] = useState<AppSettings>(() => db.getSettings());
+  const [isAppLocked, setIsAppLocked] = useState<boolean>(() => {
+    const saved = db.getSettings();
+    return Boolean(saved.biometricEnabled && saved.biometricCredentialId);
+  });
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
@@ -411,9 +416,18 @@ export default function App() {
               currentUser={currentUser}
               authReady={authReady}
               isAdmin={isAdmin}
+              onLockApp={() => setIsAppLocked(true)}
             />
           )}
         </main>
+
+        {isAppLocked && settings.biometricEnabled && settings.biometricCredentialId && (
+          <BiometricLockScreen
+            credentialId={settings.biometricCredentialId}
+            backupPin={settings.appLockPin}
+            onUnlock={() => setIsAppLocked(false)}
+          />
+        )}
 
         <UniversalSearchModal
           isOpen={isSearchOpen}

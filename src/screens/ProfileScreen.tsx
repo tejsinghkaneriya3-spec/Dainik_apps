@@ -22,6 +22,8 @@ import {
   ChevronRight,
   Lock,
   Smartphone,
+  Fingerprint,
+  KeyRound,
 } from 'lucide-react';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { db } from '../storage/db';
@@ -33,6 +35,12 @@ import {
   subscribeAllUsersForAdmin,
   syncUserProfileToFirestore,
 } from '../services/firebaseSync';
+import {
+  isPlatformBiometricAvailable,
+  isWebAuthnSupported,
+  registerBiometricCredential,
+  verifyBiometricCredential,
+} from '../utils/biometric';
 import { Card, Button, Dialog, Badge } from '../components/UI';
 import { AppSettings, AdMobSettings } from '../types';
 
@@ -42,6 +50,7 @@ interface ProfileScreenProps {
   currentUser: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  onLockApp?: () => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -50,9 +59,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   currentUser,
   authReady,
   isAdmin,
+  onLockApp,
 }) => {
   const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
+  const [isBiometricOpen, setIsBiometricOpen] = useState(false);
+  const [biometricAvailable, setBiometricAvailable] = useState<boolean | null>(null);
+  const [isBiometricBusy, setIsBiometricBusy] = useState(false);
+  const [biometricError, setBiometricError] = useState<string | null>(null);
+  const [backupPinInput, setBackupPinInput] = useState(settings.appLockPin || '');
   const [statusMessage, setStatusMessage] = useState<{
     type: 'success' | 'error';
     text: string;
@@ -63,6 +78,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [cloudUsers, setCloudUsers] = useState<CloudUserRecord[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    isPlatformBiometricAvailable().then((avail) => {
+      if (mounted) setBiometricAvailable(avail);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setStatusMessage({ type, text });
@@ -189,6 +214,84 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     db.clearAllData();
     setIsConfirmClearOpen(false);
     window.location.reload();
+  };
+
+  const handleEnableBiometrics = async () => {
+    setBiometricError(null);
+    const trimmedPin = backupPinInput.trim();
+    if (trimmedPin && !/^\d{4,6}$/.test(trimmedPin)) {
+      setBiometricError('बैकअप PIN 4 से 6 अंकों की संख्या होनी चाहिए।');
+      return;
+    }
+
+    setIsBiometricBusy(true);
+    try {
+      const label = currentUser?.email || currentUser?.displayName || 'DAINIK User';
+      const { credentialId } = await registerBiometricCredential(label);
+      const updated: AppSettings = {
+        ...settings,
+        biometricEnabled: true,
+        biometricCredentialId: credentialId,
+        biometricEnrolledAt: Date.now(),
+        appLockPin: trimmedPin,
+      };
+      onUpdateSettings(updated);
+      db.saveSettings(updated);
+      setIsBiometricOpen(false);
+      showToast('success', 'बायोमेट्रिक लॉक (फ़िंगरप्रिंट / फेस अनलॉक) सक्रिय हो गया!');
+    } catch (err: unknown) {
+      setBiometricError(
+        err instanceof Error ? err.message : 'बायोमेट्रिक सेटअप पूरा नहीं हो सका।'
+      );
+    } finally {
+      setIsBiometricBusy(false);
+    }
+  };
+
+  const handleDisableBiometrics = async () => {
+    setBiometricError(null);
+    setIsBiometricBusy(true);
+    try {
+      if (settings.biometricCredentialId) {
+        const verified = await verifyBiometricCredential(settings.biometricCredentialId);
+        if (!verified) {
+          setBiometricError('बंद करने के लिए बायोमेट्रिक सत्यापन आवश्यक है।');
+          return;
+        }
+      }
+      const updated: AppSettings = {
+        ...settings,
+        biometricEnabled: false,
+        biometricCredentialId: '',
+        biometricEnrolledAt: undefined,
+      };
+      onUpdateSettings(updated);
+      db.saveSettings(updated);
+      setIsBiometricOpen(false);
+      showToast('success', 'बायोमेट्रिक ऐप लॉक बंद कर दिया गया।');
+    } catch (err: unknown) {
+      setBiometricError(
+        err instanceof Error ? err.message : 'सत्यापन विफल होने के कारण लॉक बंद नहीं हुआ।'
+      );
+    } finally {
+      setIsBiometricBusy(false);
+    }
+  };
+
+  const handleSaveBackupPinOnly = () => {
+    const trimmedPin = backupPinInput.trim();
+    if (trimmedPin && !/^\d{4,6}$/.test(trimmedPin)) {
+      setBiometricError('बैकअप PIN 4 से 6 अंकों की संख्या होनी चाहिए।');
+      return;
+    }
+    const updated: AppSettings = {
+      ...settings,
+      appLockPin: trimmedPin,
+    };
+    onUpdateSettings(updated);
+    db.saveSettings(updated);
+    setBiometricError(null);
+    showToast('success', trimmedPin ? 'बैकअप PIN सेव हो गया!' : 'बैकअप PIN हटा दिया गया।');
   };
 
   const updateAdMob = (patch: Partial<AdMobSettings>) => {
@@ -449,6 +552,45 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </div>
         </div>
 
+        {/* Biometric App Lock (WebAuthn) Row */}
+        <button
+          type="button"
+          onClick={() => {
+            setBiometricError(null);
+            setBackupPinInput(settings.appLockPin || '');
+            setIsBiometricOpen(true);
+          }}
+          className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 ${
+                settings.biometricEnabled
+                  ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400'
+                  : 'bg-indigo-50 text-[#3B26CC] dark:bg-indigo-950/60 dark:text-indigo-400'
+              }`}
+            >
+              <Fingerprint size={18} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                  बायोमेट्रिक अनलॉक (Fingerprint / Face)
+                </h4>
+                <Badge variant={settings.biometricEnabled ? 'green' : 'gray'}>
+                  {settings.biometricEnabled ? 'चालू' : 'बंद'}
+                </Badge>
+              </div>
+              <p className="text-xs text-slate-500 truncate">
+                {settings.biometricEnabled
+                  ? 'ऐप खोलने के लिए फ़िंगरप्रिंट / फेस सत्यापन सक्रिय है'
+                  : 'WebAuthn द्वारा ऐप सुरक्षा लॉक सेट करें'}
+              </p>
+            </div>
+          </div>
+          <ChevronRight size={18} className="text-slate-400 shrink-0" />
+        </button>
+
         {/* Privacy Row */}
         <button
           type="button"
@@ -565,6 +707,101 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           {isAuthBusy ? 'कनेक्ट हो रहा है...' : 'Google से लॉगिन करें'}
         </Button>
       )}
+
+      {/* Biometric Lock Dialog */}
+      <Dialog
+        isOpen={isBiometricOpen}
+        onClose={() => setIsBiometricOpen(false)}
+        title="बायोमेट्रिक अनलॉक (WebAuthn)"
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-2xl bg-indigo-50/75 dark:bg-indigo-950/35 border border-indigo-100 dark:border-indigo-900/50 flex items-start gap-3">
+            <Fingerprint size={22} className="text-[#3B26CC] dark:text-indigo-400 shrink-0 mt-0.5" />
+            <div className="text-xs space-y-1">
+              <p className="font-bold text-slate-900 dark:text-white">
+                {settings.biometricEnabled
+                  ? 'बायोमेट्रिक सुरक्षा चालू है'
+                  : 'फ़िंगरप्रिंट / फेस अनलॉक सेट करें'}
+              </p>
+              <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                यह आपके डिवाइस के असली बायोमेट्रिक सेंसर (Web Authentication API) का उपयोग करता है। आपका बायोमेट्रिक डेटा कभी डिवाइस से बाहर नहीं जाता।
+              </p>
+              {(!isWebAuthnSupported() || biometricAvailable === false) && (
+                <p className="text-amber-700 dark:text-amber-300 font-semibold pt-1">
+                  नोट: वर्तमान ब्राउज़र या एम्बेडेड व्यू में बायोमेट्रिक हार्डवेयर उपलब्ध नहीं दिखा; HTTPS Chrome / इंस्टॉल्ड PWA में आज़माएं।
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+              <KeyRound size={13} />
+              <span>वैकल्पिक बैकअप PIN (4–6 अंक, Recommended)</span>
+            </label>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                placeholder="जैसे 1234"
+                value={backupPinInput}
+                onChange={(e) => setBackupPinInput(e.target.value)}
+                className="flex-1 bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-2.5 text-sm outline-none focus:border-[#3B26CC]"
+              />
+              {settings.biometricEnabled && (
+                <Button size="sm" variant="outline" onClick={handleSaveBackupPinOnly}>
+                  PIN सेव करें
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {biometricError && (
+            <div className="flex items-start gap-2 text-xs font-semibold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 rounded-2xl p-3">
+              <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <span>{biometricError}</span>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+            <Button variant="outline" onClick={() => setIsBiometricOpen(false)}>
+              बंद करें
+            </Button>
+            {settings.biometricEnabled ? (
+              <>
+                {onLockApp && (
+                  <Button
+                    variant="secondary"
+                    icon={<Lock size={15} />}
+                    onClick={() => {
+                      setIsBiometricOpen(false);
+                      onLockApp();
+                    }}
+                  >
+                    अभी लॉक करें
+                  </Button>
+                )}
+                <Button
+                  variant="danger"
+                  disabled={isBiometricBusy}
+                  onClick={() => void handleDisableBiometrics()}
+                >
+                  {isBiometricBusy ? 'सत्यापन...' : 'बायोमेट्रिक बंद करें'}
+                </Button>
+              </>
+            ) : (
+              <Button
+                icon={<Fingerprint size={16} />}
+                disabled={isBiometricBusy}
+                onClick={() => void handleEnableBiometrics()}
+              >
+                {isBiometricBusy ? 'सत्यापित हो रहा है...' : 'बायोमेट्रिक चालू करें'}
+              </Button>
+            )}
+          </div>
+        </div>
+      </Dialog>
 
       {/* Privacy Dialog */}
       <Dialog isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} title="गोपनीयता और डेटा सुरक्षा">
