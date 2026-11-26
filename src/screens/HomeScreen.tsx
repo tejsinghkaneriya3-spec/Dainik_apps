@@ -33,26 +33,55 @@ interface HomeScreenProps {
   onNavigate: (tab: TabType, sub?: string) => void;
   onOpenQuickAdd: (type: 'note' | 'task' | 'expense' | 'reminder') => void;
   onOpenSearch: () => void;
+  refreshKey?: number;
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onNavigate,
   onOpenQuickAdd,
   onOpenSearch,
+  refreshKey = 0,
 }) => {
   const [tasks, setTasks] = useState(db.getTasks());
   const [habits, setHabits] = useState(db.getHabits());
-  const notes = db.getNotes().filter((n) => !n.isArchived && !n.isTrashed);
-  const expenses = db.getExpenses();
+  const [notesList, setNotesList] = useState(db.getNotes());
+  const [expenses, setExpenses] = useState(db.getExpenses());
 
-  const [weatherInfo, setWeatherInfo] = useState<{ temp: string; condition: string } | null>(null);
+  const notes = notesList
+    .filter((n) => !n.isArchived && !n.isTrashed)
+    .sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) || b.updatedAt - a.updatedAt);
+
+  const [weatherInfo, setWeatherInfo] = useState<{ temp: string; condition: string } | null>(() => {
+    try {
+      const cached = localStorage.getItem('dainik_daily_info_cache');
+      const parsed = cached ? JSON.parse(cached) : null;
+      if (parsed?.weather?.temp) {
+        return {
+          temp: String(parsed.weather.temp),
+          condition: String(parsed.weather.condition || ''),
+        };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+
+  useEffect(() => {
+    if (refreshKey === 0) return;
+    setTasks(db.getTasks());
+    setHabits(db.getHabits());
+    setNotesList(db.getNotes());
+    setExpenses(db.getExpenses());
+  }, [refreshKey]);
 
   useEffect(() => {
     if (!navigator.onLine) return;
     fetch('/api/daily-info')
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('HTTP error'))))
       .then((data) => {
         if (data?.weather?.temp) {
+          localStorage.setItem('dainik_daily_info_cache', JSON.stringify(data));
           setWeatherInfo({
             temp: String(data.weather.temp),
             condition: String(data.weather.condition || ''),

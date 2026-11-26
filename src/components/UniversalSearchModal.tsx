@@ -12,12 +12,12 @@ interface UniversalSearchModalProps {
 export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({ isOpen, onClose, onNavigate }) => {
   const [query, setQuery] = useState('');
 
-  const notes = db.getNotes();
-  const tasks = db.getTasks();
-  const expenses = db.getExpenses();
-  const vault = db.getVault();
-  const lists = db.getLists();
-  const khataAccounts = db.getKhataAccounts();
+  const notes = useMemo(() => (isOpen ? db.getNotes() : []), [isOpen]);
+  const tasks = useMemo(() => (isOpen ? db.getTasks() : []), [isOpen]);
+  const expenses = useMemo(() => (isOpen ? db.getExpenses() : []), [isOpen]);
+  const vault = useMemo(() => (isOpen ? db.getVault() : []), [isOpen]);
+  const lists = useMemo(() => (isOpen ? db.getLists() : []), [isOpen]);
+  const khataAccounts = useMemo(() => (isOpen ? db.getKhataAccounts() : []), [isOpen]);
 
   const results = useMemo(() => {
     if (!query.trim()) return { notes: [], tasks: [], expenses: [], vault: [], lists: [], khata: [] };
@@ -38,7 +38,10 @@ export const UniversalSearchModal: React.FC<UniversalSearchModalProps> = ({ isOp
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-16 sm:pt-24 bg-black/60 backdrop-blur-xs animate-fade-in">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-16 sm:pt-24 bg-black/60 backdrop-blur-xs animate-fade-in"
+    >
       <div 
         className="bg-white dark:bg-gray-900 border border-gray-100 dark:border-gray-800 rounded-3xl w-full max-w-2xl max-h-[80vh] overflow-y-auto shadow-2xl flex flex-col"
         onClick={(e) => e.stopPropagation()}

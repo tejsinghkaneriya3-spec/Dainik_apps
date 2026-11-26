@@ -15,6 +15,7 @@ import {
 import { db } from '../storage/db';
 import { Card, Button, Dialog, EmptyState } from '../components/UI';
 import { KhataBookModule } from '../components/KhataBookModule';
+import { getLocalDateStr } from '../utils/recurring';
 import { Expense, VaultDocument, SavingsGoal, FinanceSubTab } from '../types';
 
 interface FinanceScreenProps {
@@ -72,9 +73,9 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({ initialSubTab = 'e
   const [depositAmount, setDepositAmount] = useState('');
 
   const now = new Date();
-  const thisMonthKey = now.toISOString().slice(0, 7);
+  const thisMonthKey = getLocalDateStr(now).slice(0, 7);
   const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
-  const lastMonthKey = prevMonthDate.toISOString().slice(0, 7);
+  const lastMonthKey = getLocalDateStr(prevMonthDate).slice(0, 7);
 
   const filteredExpenses = expenses.filter((e) => {
     if (periodFilter === 'thisMonth') return e.date.startsWith(thisMonthKey);
@@ -107,14 +108,15 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({ initialSubTab = 'e
     .sort((a, b) => b.amount - a.amount);
 
   const handleSaveExpense = () => {
-    if (!expAmount || !expDesc) return;
+    const parsedAmt = parseFloat(expAmount);
+    if (!Number.isFinite(parsedAmt) || parsedAmt <= 0 || !expDesc.trim()) return;
     const newE: Expense = {
-      id: 'e_' + Date.now(),
+      id: 'e_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5),
       type: expType,
-      amount: parseFloat(expAmount) || 0,
-      date: new Date().toISOString().split('T')[0],
+      amount: parsedAmt,
+      date: getLocalDateStr(),
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      description: expDesc,
+      description: expDesc.trim(),
       category: expCategory,
       paymentMode: expMode,
     };
@@ -180,13 +182,15 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({ initialSubTab = 'e
   };
 
   const handleSaveSavings = () => {
-    if (!savingsTitle.trim() || !savingsTarget) return;
+    const targetAmt = parseFloat(savingsTarget);
+    const currentAmt = parseFloat(savingsCurrent) || 0;
+    if (!savingsTitle.trim() || !Number.isFinite(targetAmt) || targetAmt <= 0) return;
     const newS: SavingsGoal = {
       id: 's_' + Date.now(),
-      title: savingsTitle,
-      targetAmount: parseFloat(savingsTarget) || 0,
-      currentAmount: parseFloat(savingsCurrent) || 0,
-      deadline: savingsDeadline || new Date().toISOString().split('T')[0],
+      title: savingsTitle.trim(),
+      targetAmount: targetAmt,
+      currentAmount: Math.max(0, currentAmt),
+      deadline: savingsDeadline || getLocalDateStr(),
       category: savingsCategory,
       createdAt: Date.now(),
     };
@@ -207,7 +211,8 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({ initialSubTab = 'e
 
   const handleDepositSubmit = () => {
     if (!depositGoal || !depositAmount) return;
-    const addAmt = parseFloat(depositAmount) || 0;
+    const addAmt = parseFloat(depositAmount);
+    if (!Number.isFinite(addAmt) || addAmt <= 0) return;
     const updated = savingsGoals.map((s) =>
       s.id === depositGoal.id ? { ...s, currentAmount: s.currentAmount + addAmt } : s
     );

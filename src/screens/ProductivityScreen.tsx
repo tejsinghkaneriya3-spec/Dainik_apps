@@ -53,7 +53,11 @@ import { Note, Task, Habit, Reminder, ShoppingList, ProductivitySubTab } from '.
 
 interface ProductivityScreenProps {
   initialSubTab?: ProductivitySubTab;
+  refreshKey?: number;
 }
+
+const makeId = (prefix: string) =>
+  `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
 const NOTE_PALETTES = [
   { hex: '#EEF2FF', lightBg: 'bg-sky-50/90 border-sky-200/80 dark:bg-sky-950/30 dark:border-sky-900/50', label: 'नीला' },
@@ -70,6 +74,7 @@ const getNoteCardClass = (hex: string) => {
 
 export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
   initialSubTab = 'notes',
+  refreshKey = 0,
 }) => {
   const [subTab, setSubTab] = useState<ProductivitySubTab>(initialSubTab);
 
@@ -122,8 +127,8 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
 
   // Lists state
   const [lists, setLists] = useState<ShoppingList[]>(db.getLists());
-  const [newListItemText, setNewListItemText] = useState('');
-  const [newListItemQty, setNewListItemQty] = useState('');
+  const [newListName, setNewListName] = useState('');
+  const [listItemDrafts, setListItemDrafts] = useState<Record<string, { text: string; qty: string }>>({});
 
   // Reminders state
   const [reminders, setReminders] = useState<Reminder[]>(db.getReminders());
@@ -133,6 +138,15 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
   const [reminderCategory, setReminderCategory] = useState('Health');
 
   const todayStr = getLocalDateStr();
+
+  useEffect(() => {
+    if (refreshKey === 0) return;
+    setNotes(db.getNotes());
+    setTasks(db.getTasks());
+    setHabits(db.getHabits());
+    setLists(db.getLists());
+    setReminders(db.getReminders());
+  }, [refreshKey]);
 
   const syncProfileCountsIfSignedIn = () => {
     if (auth.currentUser && typeof navigator !== 'undefined' && navigator.onLine) {
@@ -231,7 +245,7 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
       db.saveNotes(updated);
     } else {
       const newN: Note = {
-        id: 'n_' + Date.now(),
+        id: makeId('n'),
         title: effectiveTitle,
         content: noteContent,
         category: noteCategory,
@@ -364,7 +378,7 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
         } else {
           updatedReminders = [
             {
-              id: 'r_' + Date.now(),
+              id: makeId('r'),
               title: cleanTitle,
               date: taskDueDate,
               time: taskDueTime || '09:00',
@@ -383,7 +397,7 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
       setReminders(updatedReminders);
       db.saveReminders(updatedReminders);
     } else {
-      const newTaskId = 't_' + Date.now();
+      const newTaskId = makeId('t');
       const newT: Task = {
         id: newTaskId,
         title: cleanTitle,
@@ -404,7 +418,7 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
 
       if (shouldRemind) {
         const newReminder: Reminder = {
-          id: 'r_' + Date.now(),
+          id: makeId('r'),
           title: cleanTitle,
           date: taskDueDate,
           time: taskDueTime || '09:00',
@@ -464,12 +478,13 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
   // Habit Handlers
   const handleToggleHabitToday = (id: string) => {
     const updated = habits.map((h) => {
+      if (h.id !== id) return h;
       const alreadyDone = h.completedDates.includes(todayStr);
       const newDates = alreadyDone
         ? h.completedDates.filter((d) => d !== todayStr)
         : [...h.completedDates, todayStr];
       const newStreak = alreadyDone ? Math.max(0, h.streak - 1) : h.streak + 1;
-      return h.id === id ? { ...h, completedDates: newDates, streak: newStreak } : h;
+      return { ...h, completedDates: newDates, streak: newStreak };
     });
     setHabits(updated);
     db.saveHabits(updated);
@@ -478,8 +493,8 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
   const handleAddHabit = () => {
     if (!newHabitName.trim()) return;
     const newH: Habit = {
-      id: 'h_' + Date.now(),
-      name: newHabitName,
+      id: makeId('h'),
+      name: newHabitName.trim(),
       category: 'General',
       frequency: 'daily',
       streak: 0,
@@ -492,7 +507,33 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
     setNewHabitName('');
   };
 
+  const handleDeleteHabit = (id: string) => {
+    const updated = habits.filter((h) => h.id !== id);
+    setHabits(updated);
+    db.saveHabits(updated);
+  };
+
   // List Handlers
+  const handleCreateList = () => {
+    if (!newListName.trim()) return;
+    const newList: ShoppingList = {
+      id: makeId('l'),
+      name: newListName.trim(),
+      items: [],
+      createdAt: Date.now(),
+    };
+    const updated = [newList, ...lists];
+    setLists(updated);
+    db.saveLists(updated);
+    setNewListName('');
+  };
+
+  const handleDeleteList = (listId: string) => {
+    const updated = lists.filter((l) => l.id !== listId);
+    setLists(updated);
+    db.saveLists(updated);
+  };
+
   const handleToggleListItem = (listId: string, itemId: string) => {
     const updated = lists.map((list) =>
       list.id === listId
@@ -509,7 +550,8 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
   };
 
   const handleAddListItem = (listId: string) => {
-    if (!newListItemText.trim()) return;
+    const draft = listItemDrafts[listId] || { text: '', qty: '' };
+    if (!draft.text.trim()) return;
     const updated = lists.map((list) =>
       list.id === listId
         ? {
@@ -517,9 +559,9 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
             items: [
               ...list.items,
               {
-                id: 'li_' + Date.now(),
-                text: newListItemText.trim(),
-                quantity: newListItemQty.trim() || '1',
+                id: makeId('li'),
+                text: draft.text.trim(),
+                quantity: draft.qty.trim() || '1',
                 purchased: false,
               },
             ],
@@ -528,8 +570,17 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
     );
     setLists(updated);
     db.saveLists(updated);
-    setNewListItemText('');
-    setNewListItemQty('');
+    setListItemDrafts((prev) => ({ ...prev, [listId]: { text: '', qty: '' } }));
+  };
+
+  const handleDeleteListItem = (listId: string, itemId: string) => {
+    const updated = lists.map((list) =>
+      list.id === listId
+        ? { ...list, items: list.items.filter((item) => item.id !== itemId) }
+        : list
+    );
+    setLists(updated);
+    db.saveLists(updated);
   };
 
   // Reminder Handlers
@@ -545,9 +596,9 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
     const finalRecurrence = override?.recurrence ?? reminderRecurrence;
     const finalCategory = override?.category ?? reminderCategory;
 
-    const newTaskId = 't_' + Date.now();
+    const newTaskId = makeId('t');
     const newR: Reminder = {
-      id: 'r_' + Date.now(),
+      id: makeId('r'),
       title: finalTitle,
       date: todayStr,
       time: finalTime,
@@ -628,11 +679,13 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
   const activeNotes = notes.filter((n) => !n.isArchived && !n.isTrashed);
   const pinnedNotesCount = activeNotes.filter((n) => n.isPinned).length;
   const favNotesCount = activeNotes.filter((n) => n.isFavorite).length;
-  const filteredNotes = activeNotes.filter((n) => {
-    if (noteFilter === 'pinned') return n.isPinned;
-    if (noteFilter === 'favorite') return n.isFavorite;
-    return true;
-  });
+  const filteredNotes = activeNotes
+    .filter((n) => {
+      if (noteFilter === 'pinned') return n.isPinned;
+      if (noteFilter === 'favorite') return n.isFavorite;
+      return true;
+    })
+    .sort((a, b) => Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned)) || b.updatedAt - a.updatedAt);
 
   const todayTasks = tasks.filter(
     (t) => !isTaskDoneForDate(t, todayStr) && (t.recurrence === 'daily' || t.dueDate <= todayStr)
@@ -1108,44 +1161,65 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
               placeholder="नई आदत जोड़ें (उदा. 30 मिनट चलना)..."
               value={newHabitName}
               onChange={(e) => setNewHabitName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleAddHabit()}
               className="flex-1 bg-white dark:bg-[#141928] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-sm outline-none focus:border-[#3B26CC]"
             />
-            <Button onClick={handleAddHabit}>जोड़ें</Button>
+            <Button onClick={handleAddHabit} disabled={!newHabitName.trim()}>
+              जोड़ें
+            </Button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {habits.map((habit) => {
-              const isCompletedToday = habit.completedDates.includes(todayStr);
-              return (
-                <Card key={habit.id} className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
-                      <span>{habit.category}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="font-bold text-amber-600 inline-flex items-center gap-1 tabular-nums">
-                        <Flame size={13} /> {habit.streak} दिन स्ट्रीक
-                      </span>
+          {habits.length === 0 ? (
+            <EmptyState
+              title="कोई आदत नहीं जोड़ी गई"
+              description="रोज़ाना की अच्छी आदतें ऊपर जोड़कर अपनी स्ट्रीक ट्रैक करें।"
+              icon={<Flame size={28} />}
+            />
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {habits.map((habit) => {
+                const isCompletedToday = habit.completedDates.includes(todayStr);
+                return (
+                  <Card key={habit.id} className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 text-xs text-slate-500 mb-1">
+                        <span>{habit.category}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-bold text-amber-600 inline-flex items-center gap-1 tabular-nums">
+                          <Flame size={13} /> {habit.streak} दिन स्ट्रीक
+                        </span>
+                      </div>
+                      <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
+                        {habit.name}
+                      </h4>
                     </div>
-                    <h4 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white truncate">
-                      {habit.name}
-                    </h4>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleHabitToday(habit.id)}
-                    aria-label="Toggle Habit"
-                    className={`min-w-[48px] min-h-[48px] rounded-2xl flex items-center justify-center transition-all shrink-0 ${
-                      isCompletedToday
-                        ? 'bg-emerald-600 text-white shadow-sm'
-                        : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:bg-slate-200'
-                    }`}
-                  >
-                    <CheckCircle2 size={24} />
-                  </button>
-                </Card>
-              );
-            })}
-          </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleHabitToday(habit.id)}
+                        aria-label="Toggle Habit"
+                        className={`min-w-[44px] min-h-[44px] rounded-2xl flex items-center justify-center transition-all ${
+                          isCompletedToday
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-400 hover:bg-slate-200'
+                        }`}
+                      >
+                        <CheckCircle2 size={22} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteHabit(habit.id)}
+                        aria-label="Delete Habit"
+                        className="min-w-[36px] min-h-[36px] flex items-center justify-center text-slate-400 hover:text-rose-500 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        <Trash2 size={16} />
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1299,66 +1373,134 @@ export const ProductivityScreen: React.FC<ProductivityScreenProps> = ({
       {subTab === 'lists' && (
         <div className="space-y-4">
           <h3 className="text-lg font-bold text-slate-900 dark:text-white">खरीदारी और सूचियां</h3>
-          <div className="space-y-4">
-            {lists.map((list) => (
-              <Card key={list.id} className="space-y-3">
-                <h4 className="text-base font-bold text-slate-900 dark:text-white pb-2 border-b border-slate-100 dark:border-slate-800">
-                  {list.name}
-                </h4>
 
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    placeholder="नया सामान जोड़ें..."
-                    value={newListItemText}
-                    onChange={(e) => setNewListItemText(e.target.value)}
-                    className="flex-1 bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#3B26CC]"
-                  />
-                  <input
-                    type="text"
-                    placeholder="मात्रा"
-                    value={newListItemQty}
-                    onChange={(e) => setNewListItemQty(e.target.value)}
-                    className="w-20 bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#3B26CC]"
-                  />
-                  <Button size="sm" onClick={() => handleAddListItem(list.id)}>
-                    जोड़ें
-                  </Button>
-                </div>
-
-                <div className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {list.items.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => handleToggleListItem(list.id, item.id)}
-                      className="w-full flex items-center justify-between text-sm py-2.5 px-1 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        {item.purchased ? (
-                          <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-                        ) : (
-                          <Circle size={18} className="text-slate-400 shrink-0" />
-                        )}
-                        <span
-                          className={
-                            item.purchased
-                              ? 'line-through text-slate-400 font-medium'
-                              : 'text-slate-800 dark:text-slate-200 font-medium'
-                          }
-                        >
-                          {item.text}
-                        </span>
-                      </div>
-                      <span className="text-xs font-semibold text-slate-500 tabular-nums">
-                        {item.quantity}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </Card>
-            ))}
+          <div className="flex gap-2">
+            <input
+              type="text"
+              placeholder="नई सूची का नाम (उदा. घर का राशन, यात्रा पैकिंग)..."
+              value={newListName}
+              onChange={(e) => setNewListName(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && handleCreateList()}
+              className="flex-1 bg-white dark:bg-[#141928] border border-slate-200 dark:border-slate-800 rounded-2xl px-4 py-3 text-sm outline-none focus:border-[#3B26CC]"
+            />
+            <Button onClick={handleCreateList} disabled={!newListName.trim()} icon={<Plus size={16} />}>
+              नई सूची
+            </Button>
           </div>
+
+          {lists.length === 0 ? (
+            <EmptyState
+              title="कोई सूची नहीं मिली"
+              description="खरीदारी या कामों की नई सूची ऊपर बनाएं।"
+              icon={<ListTodo size={28} />}
+            />
+          ) : (
+            <div className="space-y-4">
+              {lists.map((list) => {
+                const draft = listItemDrafts[list.id] || { text: '', qty: '' };
+                return (
+                  <Card key={list.id} className="space-y-3">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                      <h4 className="text-base font-bold text-slate-900 dark:text-white truncate">
+                        {list.name}
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteList(list.id)}
+                        aria-label="Delete List"
+                        className="p-1.5 text-slate-400 hover:text-rose-500 rounded-xl"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="नया सामान जोड़ें..."
+                        value={draft.text}
+                        onChange={(e) =>
+                          setListItemDrafts((prev) => ({
+                            ...prev,
+                            [list.id]: { ...draft, text: e.target.value },
+                          }))
+                        }
+                        onKeyDown={(e) => e.key === 'Enter' && handleAddListItem(list.id)}
+                        className="flex-1 bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#3B26CC]"
+                      />
+                      <input
+                        type="text"
+                        placeholder="मात्रा"
+                        value={draft.qty}
+                        onChange={(e) =>
+                          setListItemDrafts((prev) => ({
+                            ...prev,
+                            [list.id]: { ...draft, qty: e.target.value },
+                          }))
+                        }
+                        onKeyDown={(e) => e.key === 'Enter' && handleAddListItem(list.id)}
+                        className="w-20 bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs outline-none focus:border-[#3B26CC]"
+                      />
+                      <Button
+                        size="sm"
+                        disabled={!draft.text.trim()}
+                        onClick={() => handleAddListItem(list.id)}
+                      >
+                        जोड़ें
+                      </Button>
+                    </div>
+
+                    {list.items.length === 0 ? (
+                      <p className="text-xs text-slate-400 py-2 text-center">इस सूची में कोई आइटम नहीं है।</p>
+                    ) : (
+                      <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                        {list.items.map((item) => (
+                          <div
+                            key={item.id}
+                            className="flex items-center justify-between gap-2 py-2 px-1 hover:bg-slate-50 dark:hover:bg-slate-800/50 rounded-xl"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleToggleListItem(list.id, item.id)}
+                              className="flex items-center gap-2.5 text-sm text-left flex-1 min-w-0"
+                            >
+                              {item.purchased ? (
+                                <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                              ) : (
+                                <Circle size={18} className="text-slate-400 shrink-0" />
+                              )}
+                              <span
+                                className={`truncate ${
+                                  item.purchased
+                                    ? 'line-through text-slate-400 font-medium'
+                                    : 'text-slate-800 dark:text-slate-200 font-medium'
+                                }`}
+                              >
+                                {item.text}
+                              </span>
+                            </button>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-xs font-semibold text-slate-500 tabular-nums">
+                                {item.quantity}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteListItem(list.id, item.id)}
+                                aria-label="Delete Item"
+                                className="p-1 text-slate-400 hover:text-rose-500 rounded-lg"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </Card>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

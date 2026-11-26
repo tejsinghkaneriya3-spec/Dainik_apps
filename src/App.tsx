@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import { getRedirectResult, onAuthStateChanged, User } from 'firebase/auth';
 import { Navbar } from './components/Navbar';
 import { UniversalSearchModal } from './components/UniversalSearchModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -55,6 +55,8 @@ export default function App() {
 
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [redirectAuthError, setRedirectAuthError] = useState<string | null>(null);
+  const [dataVersion, setDataVersion] = useState(0);
 
   // Quick Add Modal state
   const [quickAddType, setQuickAddType] = useState<'note' | 'task' | 'expense' | 'reminder' | null>(null);
@@ -90,13 +92,37 @@ export default function App() {
         });
     }
 
+    getRedirectResult(auth)
+      .then((result) => {
+        if (result?.user && navigator.onLine) {
+          syncUserProfileToFirestore(result.user).catch((err) => {
+            console.error('Failed to sync user profile after redirect:', err);
+          });
+        }
+      })
+      .catch((err: unknown) => {
+        console.error('Redirect auth result error:', err);
+        const code = (err as { code?: string })?.code || '';
+        const msg = (err as { message?: string })?.message || '';
+        if (code) {
+          setRedirectAuthError(
+            code === 'auth/unauthorized-domain'
+              ? `डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत नहीं है।`
+              : `Google Redirect लॉगिन त्रुटि (${code}): ${msg}`
+          );
+        }
+      });
+
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);
       setAuthReady(true);
-      if (user && navigator.onLine) {
-        syncUserProfileToFirestore(user).catch((err) => {
-          console.error('Failed to sync user profile:', err);
-        });
+      if (user) {
+        setRedirectAuthError(null);
+        if (navigator.onLine) {
+          syncUserProfileToFirestore(user).catch((err) => {
+            console.error('Failed to sync user profile:', err);
+          });
+        }
       }
     });
 
@@ -241,6 +267,7 @@ export default function App() {
         )
       );
     }
+    setDataVersion((v) => v + 1);
     setActiveDueReminder(null);
   };
 
@@ -254,12 +281,13 @@ export default function App() {
 
   const handleQuickAddSubmit = () => {
     if (!quickTitle.trim() && quickAddType !== 'expense') return;
+    const uidSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
     if (quickAddType === 'note') {
       const notes = db.getNotes();
       const newNote: Note = {
-        id: 'n_' + Date.now(),
-        title: quickTitle,
+        id: 'n_' + uidSuffix,
+        title: quickTitle.trim(),
         content: 'Quick note created from home dashboard.',
         category: 'Personal',
         tags: ['Quick'],
@@ -278,9 +306,9 @@ export default function App() {
     } else if (quickAddType === 'task') {
       const tasks = db.getTasks();
       const newTask: Task = {
-        id: 't_' + Date.now(),
-        title: quickTitle,
-        dueDate: new Date().toISOString().split('T')[0],
+        id: 't_' + uidSuffix,
+        title: quickTitle.trim(),
+        dueDate: getLocalDateStr(),
         priority: 'medium',
         category: 'Personal',
         recurrence: 'none',
@@ -292,14 +320,16 @@ export default function App() {
       setCurrentTab('productivity');
       setProductivitySub('tasks');
     } else if (quickAddType === 'expense') {
+      const parsedAmount = parseFloat(quickAmount);
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return;
       const expenses = db.getExpenses();
       const newExp: Expense = {
-        id: 'e_' + Date.now(),
+        id: 'e_' + uidSuffix,
         type: 'expense',
-        amount: parseFloat(quickAmount) || 100,
+        amount: parsedAmount,
         date: getLocalDateStr(),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        description: quickTitle || 'दैनिक खर्च (Quick Expense)',
+        description: quickTitle.trim() || 'दैनिक खर्च (Quick Expense)',
         category: 'Food',
         paymentMode: 'UPI',
       };
@@ -308,9 +338,9 @@ export default function App() {
       setFinanceSub('expenses');
     } else if (quickAddType === 'reminder') {
       const today = getLocalDateStr();
-      const newTaskId = 't_' + Date.now();
+      const newTaskId = 't_' + uidSuffix;
       const newReminder: Reminder = {
-        id: 'r_' + Date.now(),
+        id: 'r_' + uidSuffix,
         title: quickTitle.trim(),
         date: today,
         time: quickTime || '09:00',
@@ -342,6 +372,7 @@ export default function App() {
       setProductivitySub('tasks');
     }
 
+    setDataVersion((v) => v + 1);
     setQuickTitle('');
     setQuickAmount('');
     setQuickTime('09:00');
@@ -362,9 +393,9 @@ export default function App() {
           currentUser={currentUser}
         />
 
-        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4">
+        <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4 print:p-0 print:max-w-none">
           {activeDueReminder && (
-            <div className="mb-4 rounded-2xl bg-[#3B26CC] text-white p-3.5 shadow-lg flex items-center justify-between gap-3 animate-fade-in">
+            <div className="mb-4 rounded-2xl bg-[#3B26CC] text-white p-3.5 shadow-lg flex items-center justify-between gap-3 animate-fade-in print:hidden">
               <div className="flex items-center gap-3 min-w-0">
                 <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
                   <BellRing size={18} />
@@ -404,9 +435,12 @@ export default function App() {
                 setQuickAddType(type);
               }}
               onOpenSearch={() => setIsSearchOpen(true)}
+              refreshKey={dataVersion}
             />
           )}
-          {currentTab === 'productivity' && <ProductivityScreen initialSubTab={productivitySub} />}
+          {currentTab === 'productivity' && (
+            <ProductivityScreen initialSubTab={productivitySub} refreshKey={dataVersion} />
+          )}
           {currentTab === 'tools' && <ToolsScreen initialSubTab={toolsSub} />}
           {currentTab === 'finance' && <FinanceScreen initialSubTab={financeSub} />}
           {currentTab === 'profile' && (
@@ -416,6 +450,7 @@ export default function App() {
               currentUser={currentUser}
               authReady={authReady}
               isAdmin={isAdmin}
+              redirectAuthError={redirectAuthError}
               onLockApp={() => setIsAppLocked(true)}
             />
           )}

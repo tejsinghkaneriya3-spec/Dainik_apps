@@ -7,6 +7,7 @@ import {
 import { db } from '../storage/db';
 import { KhataAccount, KhataCategory, KhataEntry } from '../types';
 import { Card, Button, Dialog, Badge, EmptyState } from './UI';
+import { getLocalDateStr } from '../utils/recurring';
 import {
   isSpeechRecognitionSupported,
   isSpeechSynthesisSupported,
@@ -191,7 +192,7 @@ export const KhataBookModule: React.FC = () => {
     const liters = absent ? 0 : account.defaultMilkLiters || 1;
     const rate = account.milkRatePerLiter || 60;
     const amt = absent ? 0 : Math.round(liters * rate);
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalDateStr();
 
     const newEntry: KhataEntry = {
       id: 'ke_' + Date.now(),
@@ -289,7 +290,18 @@ export const KhataBookModule: React.FC = () => {
         // fallback to clipboard
       }
     }
-    await navigator.clipboard.writeText(text);
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
     setVoiceMessage('खाता विवरण क्लिपबोर्ड पर कॉपी हो गया!');
   };
 

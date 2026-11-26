@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { signInWithPopup, signOut, User } from 'firebase/auth';
+import { signInWithPopup, signInWithRedirect, signOut, User } from 'firebase/auth';
 import {
   Moon,
   Sun,
@@ -24,7 +24,12 @@ import {
   Smartphone,
   Fingerprint,
   KeyRound,
+  Bell,
 } from 'lucide-react';
+import {
+  isBrowserNotificationSupported,
+  requestBrowserNotificationPermission,
+} from '../utils/recurring';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { db } from '../storage/db';
 import { DEFAULT_ADMOB_CONFIG, isNativeAndroidWrapper } from '../config/admob';
@@ -50,6 +55,7 @@ interface ProfileScreenProps {
   currentUser: User | null;
   authReady: boolean;
   isAdmin: boolean;
+  redirectAuthError?: string | null;
   onLockApp?: () => void;
 }
 
@@ -59,6 +65,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   currentUser,
   authReady,
   isAdmin,
+  redirectAuthError,
   onLockApp,
 }) => {
   const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
@@ -73,6 +80,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     text: string;
   } | null>(null);
   const [isAuthBusy, setIsAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [showRedirectFallback, setShowRedirectFallback] = useState(false);
   const [isSavingAdMob, setIsSavingAdMob] = useState(false);
   const [isAdminAdMobOpen, setIsAdminAdMobOpen] = useState(false);
   const [cloudUsers, setCloudUsers] = useState<CloudUserRecord[]>([]);
@@ -117,25 +126,78 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   }, [authReady, currentUser, isAdmin]);
 
   const handleGoogleSignIn = async () => {
+    setAuthError(null);
     if (!navigator.onLine) {
-      showToast('error', 'लॉगिन करने के लिए इंटरनेट कनेक्शन आवश्यक है।');
+      const msg = 'लॉगिन करने के लिए इंटरनेट कनेक्शन आवश्यक है।';
+      setAuthError(msg);
+      showToast('error', msg);
       return;
     }
     setIsAuthBusy(true);
     try {
       const cred = await signInWithPopup(auth, googleProvider);
-      await syncUserProfileToFirestore(cred.user);
+      setShowRedirectFallback(false);
+      setAuthError(null);
       showToast('success', `स्वागत है, ${cred.user.displayName || cred.user.email}!`);
+      syncUserProfileToFirestore(cred.user).catch((syncErr) => {
+        console.error('Firestore profile sync warning after login:', syncErr);
+      });
     } catch (err: unknown) {
+      console.error('Google Sign-In error:', err);
       const code = (err as { code?: string })?.code || '';
+      const rawMessage = (err as { message?: string })?.message || '';
+      let msg = 'Google लॉगिन में समस्या आई। कृपया पुनः प्रयास करें।';
+
       if (code === 'auth/popup-closed-by-user') {
-        showToast('error', 'लॉगिन पॉपअप बंद कर दिया गया।');
-      } else if (code === 'auth/popup-blocked') {
-        showToast('error', 'ब्राउज़र ने लॉगिन पॉपअप ब्लॉक किया है। कृपया अनुमति दें।');
-      } else {
-        showToast('error', 'Google लॉगिन में समस्या आई। कृपया पुनः प्रयास करें।');
+        msg = 'लॉगिन पॉपअप पूरा होने से पहले बंद हो गया। यदि मोबाइल/PWA में पॉपअप काम न करे, तो नीचे "Redirect से लॉगिन करें" आज़माएं।';
+        setShowRedirectFallback(true);
+      } else if (code === 'auth/cancelled-popup-request') {
+        msg = 'पिछला लॉगिन अनुरोध रद्द हो गया। कृपया एक बार फिर प्रयास करें।';
+        setShowRedirectFallback(true);
+      } else if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        msg = 'ब्राउज़र या ऐप व्यू ने लॉगिन पॉपअप ब्लॉक किया है। कृपया पॉपअप की अनुमति दें या नीचे "Redirect से लॉगिन करें" चुनें।';
+        setShowRedirectFallback(true);
+      } else if (code === 'auth/unauthorized-domain') {
+        msg = `यह डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत (Authorized) नहीं है। Firebase Console → Authentication → Settings → Authorized domains में इसे जोड़ें।`;
+      } else if (code === 'auth/operation-not-allowed') {
+        msg = 'Firebase Console में Google Sign-In विकल्प सक्रिय (Enable) नहीं है।';
+      } else if (code === 'auth/network-request-failed') {
+        msg = 'नेटवर्क त्रुटि: कृपया अपना इंटरनेट कनेक्शन जांचें और पुनः प्रयास करें।';
+      } else if (code === 'auth/internal-error' || code) {
+        msg = `Google लॉगिन त्रुटि (${code}): ${rawMessage || 'पुनः प्रयास करें या Redirect लॉगिन आज़माएं।'}`;
+        setShowRedirectFallback(true);
       }
+
+      setAuthError(msg);
+      showToast('error', msg);
     } finally {
+      setIsAuthBusy(false);
+    }
+  };
+
+  const handleGoogleRedirectSignIn = async () => {
+    setAuthError(null);
+    if (!navigator.onLine) {
+      const msg = 'लॉगिन करने के लिए इंटरनेट कनेक्शन आवश्यक है।';
+      setAuthError(msg);
+      showToast('error', msg);
+      return;
+    }
+    setIsAuthBusy(true);
+    try {
+      await signInWithRedirect(auth, googleProvider);
+    } catch (err: unknown) {
+      console.error('Google Redirect Sign-In error:', err);
+      const code = (err as { code?: string })?.code || '';
+      const msg =
+        code === 'auth/unauthorized-domain'
+          ? `डोमेन (${window.location.hostname}) Firebase में अधिकृत नहीं है।`
+          : `Redirect लॉगिन में समस्या (${code || 'error'})। कृपया ऐप को मुख्य Chrome टैब में खोलें।`;
+      setAuthError(msg);
+      showToast('error', msg);
       setIsAuthBusy(false);
     }
   };
@@ -175,6 +237,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     const updated = { ...settings, language };
     onUpdateSettings(updated);
     db.saveSettings(updated);
+  };
+
+  const handleToggleNotifications = async () => {
+    const nextEnabled = !settings.enableNotifications;
+    if (nextEnabled && isBrowserNotificationSupported()) {
+      await requestBrowserNotificationPermission();
+    }
+    const updated: AppSettings = { ...settings, enableNotifications: nextEnabled };
+    onUpdateSettings(updated);
+    db.saveSettings(updated);
+    showToast(
+      'success',
+      nextEnabled ? 'रिमाइंडर और ऐप सूचनाएं चालू कर दी गईं!' : 'रिमाइंडर सूचनाएं बंद कर दी गईं।'
+    );
   };
 
   const handleDownloadBackup = () => {
@@ -349,37 +425,69 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       )}
 
       {/* User Profile Card matching screen #8 */}
-      <Card className="p-5 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-4 min-w-0">
-          {currentUser?.photoURL ? (
-            <img
-              src={currentUser.photoURL}
-              alt={currentUser.displayName || 'Profile'}
-              referrerPolicy="no-referrer"
-              className="w-14 h-14 rounded-full object-cover border-2 border-indigo-200 dark:border-indigo-800 shrink-0"
-            />
-          ) : (
-            <div className="w-14 h-14 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-[#3B26CC] dark:text-indigo-300 flex items-center justify-center font-extrabold text-xl shrink-0">
-              {(currentUser?.displayName || 'D').charAt(0).toUpperCase()}
+      <Card className="p-5 space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4 min-w-0">
+            {currentUser?.photoURL ? (
+              <img
+                src={currentUser.photoURL}
+                alt={currentUser.displayName || 'Profile'}
+                referrerPolicy="no-referrer"
+                className="w-14 h-14 rounded-full object-cover border-2 border-indigo-200 dark:border-indigo-800 shrink-0"
+              />
+            ) : (
+              <div className="w-14 h-14 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-[#3B26CC] dark:text-indigo-300 flex items-center justify-center font-extrabold text-xl shrink-0">
+                {(currentUser?.displayName || 'D').charAt(0).toUpperCase()}
+              </div>
+            )}
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white truncate">
+                  {currentUser?.displayName || 'DAINIK उपयोगकर्ता'}
+                </h2>
+                {isAdmin && <Badge variant="amber">Admin</Badge>}
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                {currentUser?.email || 'ऑफ़लाइन / गेस्ट प्रोफ़ाइल'}
+              </p>
             </div>
-          )}
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-lg font-extrabold text-slate-900 dark:text-white truncate">
-                {currentUser?.displayName || 'DAINIK उपयोगकर्ता'}
-              </h2>
-              {isAdmin && <Badge variant="amber">Admin</Badge>}
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 truncate mt-0.5">
-              {currentUser?.email || 'ऑफ़लाइन / गेस्ट प्रोफ़ाइल'}
-            </p>
           </div>
+
+          {currentUser ? (
+            <Button size="sm" variant="outline" icon={<RefreshCw size={14} />} onClick={handleManualSync}>
+              सिंक
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<LogIn size={14} />}
+              onClick={handleGoogleSignIn}
+              disabled={isAuthBusy}
+            >
+              {isAuthBusy ? 'कनेक्ट...' : 'लॉगिन'}
+            </Button>
+          )}
         </div>
 
-        {currentUser && (
-          <Button size="sm" variant="outline" icon={<RefreshCw size={14} />} onClick={handleManualSync}>
-            सिंक
-          </Button>
+        {!currentUser && (authError || redirectAuthError) && (
+          <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 space-y-2">
+            <div className="flex items-start gap-2 font-semibold">
+              <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <span>{authError || redirectAuthError}</span>
+            </div>
+            {showRedirectFallback && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full"
+                onClick={handleGoogleRedirectSignIn}
+                disabled={isAuthBusy}
+              >
+                Redirect से लॉगिन करें (Mobile / PWA)
+              </Button>
+            )}
+          </div>
         )}
       </Card>
 
@@ -552,6 +660,44 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </div>
         </div>
 
+        {/* Notifications Row */}
+        <div className="p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div
+              className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 ${
+                settings.enableNotifications
+                  ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-950/60 dark:text-emerald-400'
+                  : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400'
+              }`}
+            >
+              <Bell size={18} />
+            </div>
+            <div className="min-w-0">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                सूचना सेटिंग (Notifications)
+              </h4>
+              <p className="text-xs text-slate-500 truncate">
+                {settings.enableNotifications
+                  ? 'दवाई, पानी और दैनिक रिमाइंडर अलर्ट चालू हैं'
+                  : 'दैनिक रिमाइंडर अलर्ट बंद हैं'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={settings.enableNotifications}
+            onClick={() => void handleToggleNotifications()}
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+              settings.enableNotifications
+                ? 'bg-[#3B26CC] text-white shadow-xs'
+                : 'bg-[#F4F5FA] dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            {settings.enableNotifications ? 'चालू (ON)' : 'बंद (OFF)'}
+          </button>
+        </div>
+
         {/* Biometric App Lock (WebAuthn) Row */}
         <button
           type="button"
@@ -696,16 +842,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           लॉग आउट (Sign Out)
         </Button>
       ) : (
-        <Button
-          size="lg"
-          variant="primary"
-          className="w-full rounded-2xl"
-          icon={<LogIn size={18} />}
-          onClick={handleGoogleSignIn}
-          disabled={!authReady || isAuthBusy}
-        >
-          {isAuthBusy ? 'कनेक्ट हो रहा है...' : 'Google से लॉगिन करें'}
-        </Button>
+        <div className="space-y-2.5">
+          {(authError || redirectAuthError) && (
+            <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2 font-semibold">
+              <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <span>{authError || redirectAuthError}</span>
+            </div>
+          )}
+          <Button
+            size="lg"
+            variant="primary"
+            className="w-full rounded-2xl"
+            icon={<LogIn size={18} />}
+            onClick={handleGoogleSignIn}
+            disabled={isAuthBusy}
+          >
+            {isAuthBusy ? 'कनेक्ट हो रहा है...' : 'Google से लॉगिन करें'}
+          </Button>
+          {showRedirectFallback && (
+            <Button
+              size="md"
+              variant="outline"
+              className="w-full rounded-2xl"
+              icon={<LogIn size={16} />}
+              onClick={handleGoogleRedirectSignIn}
+              disabled={isAuthBusy}
+            >
+              Redirect से लॉगिन करें (Mobile / PWA Fallback)
+            </Button>
+          )}
+        </div>
       )}
 
       {/* Biometric Lock Dialog */}

@@ -32,7 +32,11 @@ async function startServer() {
   // Gemini AI Backend Proxy Route
   app.post('/api/ai', async (req, res) => {
     try {
-      const { prompt, systemInstruction } = req.body;
+      const { prompt, systemInstruction } = req.body || {};
+      if (!prompt || typeof prompt !== 'string' || !prompt.trim()) {
+        return res.status(400).json({ error: 'Prompt is required.' });
+      }
+
       const ai = createGenAIClient();
 
       if (!ai) {
@@ -43,12 +47,13 @@ async function startServer() {
 
       const response = await ai.models.generateContent({
         model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: systemInstruction
-          ? {
-              systemInstruction,
-            }
-          : undefined,
+        contents: prompt.trim(),
+        config:
+          typeof systemInstruction === 'string' && systemInstruction.trim()
+            ? {
+                systemInstruction: systemInstruction.trim(),
+              }
+            : undefined,
       });
 
       res.json({ text: response.text });

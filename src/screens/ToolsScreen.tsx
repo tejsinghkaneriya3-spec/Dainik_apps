@@ -29,7 +29,9 @@ import {
   FileEdit,
   HelpCircle,
   Printer,
+  ImagePlus,
 } from 'lucide-react';
+import jsQR from 'jsqr';
 import { QRCodeSVG } from 'qrcode.react';
 import { Card, Button, AdBanner } from '../components/UI';
 import { ToolsSubTab } from '../types';
@@ -142,8 +144,22 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
   // Currency States
   const [currAmount, setCurrAmount] = useState('100');
   const [currTarget, setCurrTarget] = useState('USD');
-  const [exchangeRates, setExchangeRates] = useState<Record<string, number> | null>(null);
-  const [lastUpdatedRate, setLastUpdatedRate] = useState('');
+  const [exchangeRates, setExchangeRates] = useState<Record<string, number> | null>(() => {
+    try {
+      const cached = localStorage.getItem('dainik_fx_rates_cache');
+      return cached ? JSON.parse(cached).rates || null : null;
+    } catch {
+      return null;
+    }
+  });
+  const [lastUpdatedRate, setLastUpdatedRate] = useState(() => {
+    try {
+      const cached = localStorage.getItem('dainik_fx_rates_cache');
+      return cached ? JSON.parse(cached).updatedAt || '' : '';
+    } catch {
+      return '';
+    }
+  });
 
   // Age & Unit Converter States
   const [dobInput, setDobInput] = useState('1998-05-15');
@@ -173,6 +189,9 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
   });
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const scanCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const qrImageInputRef = useRef<HTMLInputElement | null>(null);
   const qrSvgContainerRef = useRef<HTMLDivElement | null>(null);
 
   // --- PDF Tool States ---
@@ -194,7 +213,15 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
   const [aiVoiceHint, setAiVoiceHint] = useState('');
 
   // --- Daily Info & Horoscope States ---
-  const [dailyInfo, setDailyInfo] = useState<any>(null);
+  const [dailyInfo, setDailyInfo] = useState<any>(() => {
+    try {
+      const cached = localStorage.getItem('dainik_daily_info_cache');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isDailyInfoLoading, setIsDailyInfoLoading] = useState(false);
   const [selectedZodiac, setSelectedZodiac] = useState('aries');
   const [horoscopeData, setHoroscopeData] = useState<any>(() => {
     try {
@@ -205,45 +232,114 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
     }
   });
   const [isHoroscopeLoading, setIsHoroscopeLoading] = useState(false);
+  const [horoscopeError, setHoroscopeError] = useState('');
+
+  const copyTextSafe = async (text: string): Promise<boolean> => {
+    if (!text) return false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch {
+      // Fallback below
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch {
+      return false;
+    }
+  };
+
+  const fetchExchangeRates = () => {
+    if (!navigator.onLine) return;
+    fetch('/api/exchange-rates')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('HTTP error'))))
+      .then((data) => {
+        if (data?.rates) {
+          const updatedAt = data.time_last_update_utc || new Date().toUTCString();
+          setExchangeRates(data.rates);
+          setLastUpdatedRate(updatedAt);
+          localStorage.setItem(
+            'dainik_fx_rates_cache',
+            JSON.stringify({ rates: data.rates, updatedAt })
+          );
+        }
+      })
+      .catch(() => {});
+  };
+
+  const fetchDailyInfo = () => {
+    if (!navigator.onLine) return;
+    setIsDailyInfoLoading(true);
+    fetch('/api/daily-info')
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('HTTP error'))))
+      .then((data) => {
+        if (data?.weather) {
+          setDailyInfo(data);
+          localStorage.setItem('dainik_daily_info_cache', JSON.stringify(data));
+        }
+      })
+      .catch(() => {})
+      .finally(() => setIsDailyInfoLoading(false));
+  };
 
   const fetchHoroscope = (sign: string) => {
     setSelectedZodiac(sign);
+    setHoroscopeError('');
     setIsHoroscopeLoading(true);
     fetch(`/api/horoscope?sign=${sign}`)
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error('HTTP error'))))
       .then((data) => {
-        setHoroscopeData(data);
-        localStorage.setItem('dainik_horoscope_cache', JSON.stringify(data));
+        if (data?.description) {
+          setHoroscopeData(data);
+          localStorage.setItem('dainik_horoscope_cache', JSON.stringify(data));
+        } else {
+          setHoroscopeError('राशिफल डेटा उपलब्ध नहीं हो सका।');
+        }
       })
-      .catch(() => {})
+      .catch(() => {
+        setHoroscopeError('इंटरनेट या सर्वर से राशिफल लोड नहीं हो सका।');
+      })
       .finally(() => setIsHoroscopeLoading(false));
   };
 
   useEffect(() => {
     if (navigator.onLine) {
-      fetch('/api/exchange-rates')
-        .then((res) => res.json())
-        .then((data) => {
-          if (data.rates) {
-            setExchangeRates(data.rates);
-            setLastUpdatedRate(data.time_last_update_utc || new Date().toUTCString());
-          }
-        })
-        .catch(() => {});
-
-      fetch('/api/daily-info')
-        .then((res) => res.json())
-        .then((data) => setDailyInfo(data))
-        .catch(() => {});
-
+      fetchExchangeRates();
+      fetchDailyInfo();
       if (!horoscopeData) {
         fetchHoroscope('aries');
       }
     }
   }, []);
 
+  const recordScannedQr = (found: string) => {
+    setScanResult(found);
+    setScanError('');
+    setQrHistory((prev) => {
+      const entry = { text: found, at: new Date().toLocaleString('hi-IN') };
+      const nextHist = [entry, ...prev].slice(0, 20);
+      localStorage.setItem('dainik_qr_history_v1', JSON.stringify(nextHist));
+      return nextHist;
+    });
+  };
+
   // Stop camera cleanly if leaving QR Scanner
   const stopCameraScanner = () => {
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -262,7 +358,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
     setScanError('');
     setScanResult('');
     if (!navigator.mediaDevices?.getUserMedia) {
-      setScanError('यह ब्राउज़र कैमरा एक्सेस का समर्थन नहीं करता।');
+      setScanError('यह ब्राउज़र लाइव कैमरा एक्सेस का समर्थन नहीं करता। नीचे "फोटो से QR स्कैन" का उपयोग करें।');
       return;
     }
     try {
@@ -286,46 +382,105 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
         }
       ).BarcodeDetector;
 
-      if (!BarcodeDetectorCtor) {
-        setScanError(
-          'कैमरा चालू है, लेकिन इस ब्राउज़र में ऑटो QR डिकोडर (BarcodeDetector) उपलब्ध नहीं है। Android Chrome या QR बनाएं का उपयोग करें।'
-        );
-        return;
+      const detector = BarcodeDetectorCtor
+        ? new BarcodeDetectorCtor({ formats: ['qr_code', 'ean_13', 'code_128'] })
+        : null;
+
+      if (!scanCanvasRef.current) {
+        scanCanvasRef.current = document.createElement('canvas');
       }
 
-      const detector = new BarcodeDetectorCtor({ formats: ['qr_code', 'ean_13', 'code_128'] });
       const scanLoop = async () => {
         if (!streamRef.current || !videoRef.current) return;
         try {
-          if (videoRef.current.readyState >= 2) {
-            const codes = await detector.detect(videoRef.current);
-            if (codes.length > 0 && codes[0].rawValue) {
-              const found = codes[0].rawValue;
-              setScanResult(found);
-              const entry = { text: found, at: new Date().toLocaleString('hi-IN') };
-              const nextHist = [entry, ...qrHistory].slice(0, 20);
-              setQrHistory(nextHist);
-              localStorage.setItem('dainik_qr_history_v1', JSON.stringify(nextHist));
-              stopCameraScanner();
-              return;
+          const video = videoRef.current;
+          if (video.readyState >= 2 && video.videoWidth > 0 && video.videoHeight > 0) {
+            if (detector) {
+              const codes = await detector.detect(video);
+              if (codes.length > 0 && codes[0].rawValue) {
+                recordScannedQr(codes[0].rawValue);
+                stopCameraScanner();
+                return;
+              }
+            }
+
+            // Universal fallback via jsQR on canvas frame
+            const canvas = scanCanvasRef.current!;
+            if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+              canvas.width = video.videoWidth;
+              canvas.height = video.videoHeight;
+            }
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            if (ctx) {
+              ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+              const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+              const decoded = jsQR(imgData.data, imgData.width, imgData.height, {
+                inversionAttempts: 'dontInvert',
+              });
+              if (decoded?.data) {
+                recordScannedQr(decoded.data);
+                stopCameraScanner();
+                return;
+              }
             }
           }
         } catch {
           // Ignore single frame error
         }
         if (streamRef.current) {
-          requestAnimationFrame(scanLoop);
+          rafRef.current = requestAnimationFrame(scanLoop);
         }
       };
-      requestAnimationFrame(scanLoop);
+      rafRef.current = requestAnimationFrame(scanLoop);
     } catch {
-      setScanError('कैमरा अनुमति नहीं मिली या कैमरा उपलब्ध नहीं है।');
+      setScanError('कैमरा अनुमति नहीं मिली या कैमरा उपलब्ध नहीं है। आप फोटो से भी QR स्कैन कर सकते हैं।');
       setIsScanning(false);
     }
   };
 
+  const handleScanQrFromImage = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setScanError('');
+    setScanResult('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1200;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setScanError('इमेज पढ़ने में त्रुटि आई।');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        const imgData = ctx.getImageData(0, 0, width, height);
+        const code = jsQR(imgData.data, imgData.width, imgData.height, {
+          inversionAttempts: 'attemptBoth',
+        });
+        if (code?.data) {
+          recordScannedQr(code.data);
+        } else {
+          setScanError('इस फ़ोटो में कोई स्पष्ट QR कोड नहीं मिला। कृपया साफ़ QR इमेज चुनें।');
+        }
+      };
+      img.onerror = () => setScanError('फ़ोटो लोड नहीं हो सकी।');
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  };
+
   // Standard Calc helper
   const handleCalcBtn = (val: string) => {
+    const operators = ['+', '-', '×', '÷', '%'];
     if (val === 'C') {
       setCalcDisplay('0');
       setCalcHistory('');
@@ -333,11 +488,13 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
       setCalcDisplay((prev) => (prev.length <= 1 || prev === 'त्रुटि' ? '0' : prev.slice(0, -1)));
     } else if (val === '=') {
       try {
-        const res = evaluateExpression(calcDisplay);
+        const normalized = /[+\-×÷]$/.test(calcDisplay) ? calcDisplay.slice(0, -1) : calcDisplay;
+        if (!normalized) return;
+        const res = evaluateExpression(normalized);
         const formatted = Number.isInteger(res)
           ? String(res)
           : String(parseFloat(res.toFixed(6)));
-        setCalcHistory(`${calcDisplay} =`);
+        setCalcHistory(`${normalized} =`);
         setCalcDisplay(formatted);
       } catch {
         setCalcDisplay('त्रुटि');
@@ -345,7 +502,26 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
     } else {
       setCalcDisplay((prev) => {
         if (prev === '0' || prev === 'त्रुटि') {
-          return val === '.' ? '0.' : val === '00' ? '0' : val;
+          if (val === '.') return '0.';
+          if (val === '00') return '0';
+          if (operators.includes(val)) return val === '-' ? '-' : `0${val}`;
+          return val;
+        }
+        const lastChar = prev.slice(-1);
+        if (operators.includes(val)) {
+          if (lastChar === '%' && val !== '%') {
+            return prev + val;
+          }
+          if (operators.includes(lastChar)) {
+            return prev.slice(0, -1) + val;
+          }
+          return prev + val;
+        }
+        if (val === '.') {
+          const segments = prev.split(/[+\-×÷%()]/);
+          const currentNumber = segments[segments.length - 1] || '';
+          if (currentNumber.includes('.')) return prev;
+          return currentNumber === '' ? `${prev}0.` : `${prev}.`;
         }
         return prev + val;
       });
@@ -443,18 +619,29 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
             'You are DAINIK AI, a helpful Indian assistant fluent in Hindi and English. Provide precise, polite, and well-formatted answers.',
         }),
       });
-      const data = await res.json();
-      if (data.text) {
+      const rawText = await res.text();
+      let data: { text?: string; error?: string } = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = { error: res.ok ? 'अमान्य उत्तर प्राप्त हुआ।' : `सर्वर त्रुटि (${res.status})` };
+      }
+
+      if (res.ok && data.text) {
+        const assistantText = data.text;
         setAiMessages((prev) => {
-          const next = [...prev, { role: 'assistant' as const, text: data.text }];
+          const next = [...prev, { role: 'assistant' as const, text: assistantText }];
           if (autoSpeakAi && isSpeechSynthesisSupported()) {
             setSpeakingIndex(next.length - 1);
-            speakText(data.text, 'hi-IN', () => setSpeakingIndex(null));
+            speakText(assistantText, 'hi-IN', () => setSpeakingIndex(null));
           }
           return next;
         });
-      } else if (data.error) {
-        setAiMessages((prev) => [...prev, { role: 'assistant', text: `त्रुटि: ${data.error}` }]);
+      } else {
+        setAiMessages((prev) => [
+          ...prev,
+          { role: 'assistant', text: `त्रुटि: ${data.error || 'AI उत्तर प्राप्त नहीं हो सका।'}` },
+        ]);
       }
     } catch {
       setAiMessages((prev) => [
@@ -507,7 +694,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
   return (
     <div className="space-y-5 pb-24 md:pb-8 animate-fade-in">
       {/* Sub-tab Navigation */}
-      <div className="flex overflow-x-auto gap-2 py-1 scrollbar-none">
+      <div className="flex overflow-x-auto gap-2 py-1 scrollbar-none print:hidden">
         {[
           { id: 'calculator' as ToolsSubTab, label: 'कैलकुलेटर', icon: <Calculator size={16} /> },
           { id: 'qr' as ToolsSubTab, label: 'QR स्कैनर', icon: <QrCode size={16} /> },
@@ -877,7 +1064,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
                 QR कोड स्कैन करने के लिए कैमरा शुरू करें और कोड को फ्रेम के अंदर रखें
               </p>
 
-              <div className="flex justify-center">
+              <div className="flex flex-wrap justify-center gap-2">
                 {isScanning ? (
                   <Button variant="danger" icon={<CameraOff size={16} />} onClick={stopCameraScanner}>
                     कैमरा रोकें
@@ -887,6 +1074,20 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
                     कैमरा शुरू करें
                   </Button>
                 )}
+                <Button
+                  variant="secondary"
+                  icon={<ImagePlus size={16} />}
+                  onClick={() => qrImageInputRef.current?.click()}
+                >
+                  फोटो से स्कैन
+                </Button>
+                <input
+                  ref={qrImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleScanQrFromImage}
+                  className="hidden"
+                />
               </div>
 
               {scanError && (
@@ -897,7 +1098,23 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
 
               {scanResult && (
                 <div className="p-3.5 rounded-2xl bg-emerald-950/70 border border-emerald-700/60 text-left space-y-2">
-                  <span className="text-[11px] font-bold text-emerald-300">स्कैन परिणाम:</span>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-emerald-300">स्कैन परिणाम:</span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await copyTextSafe(scanResult);
+                        if (ok) {
+                          setQrCopied(true);
+                          setTimeout(() => setQrCopied(false), 2000);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-200 hover:text-white"
+                    >
+                      {qrCopied ? <Check size={12} /> : <Copy size={12} />}
+                      <span>{qrCopied ? 'कॉपी हुआ' : 'कॉपी'}</span>
+                    </button>
+                  </div>
                   <p className="text-xs font-mono text-white break-all">{scanResult}</p>
                 </div>
               )}
@@ -1035,9 +1252,11 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
                   size="sm"
                   icon={qrCopied ? <Check size={14} /> : <Copy size={14} />}
                   onClick={async () => {
-                    await navigator.clipboard.writeText(activeQrValue);
-                    setQrCopied(true);
-                    setTimeout(() => setQrCopied(false), 2000);
+                    const ok = await copyTextSafe(activeQrValue);
+                    if (ok) {
+                      setQrCopied(true);
+                      setTimeout(() => setQrCopied(false), 2000);
+                    }
                   }}
                 >
                   {qrCopied ? 'कॉपी हो गया' : 'लिंक कॉपी'}
@@ -1202,8 +1421,21 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
       {subTab === 'dailyinfo' && (
         <div className="space-y-5 max-w-3xl mx-auto">
           {!dailyInfo ? (
-            <Card className="text-center py-10 text-xs text-slate-500">
-              दैनिक जानकारी लोड करने के लिए ऑनलाइन कनेक्शन की आवश्यकता है।
+            <Card className="text-center py-10 space-y-3">
+              <p className="text-xs text-slate-500">
+                {isDailyInfoLoading
+                  ? 'दैनिक जानकारी लोड हो रही है...'
+                  : 'दैनिक जानकारी लोड करने के लिए ऑनलाइन कनेक्शन की आवश्यकता है।'}
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                icon={<RefreshCw size={14} className={isDailyInfoLoading ? 'animate-spin' : ''} />}
+                onClick={fetchDailyInfo}
+                disabled={isDailyInfoLoading}
+              >
+                पुनः लोड करें
+              </Button>
             </Card>
           ) : (
             <>
@@ -1323,6 +1555,13 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
               <RefreshCw size={28} className="mx-auto mb-2 animate-spin text-[#3B26CC]" />
               <p className="text-sm font-medium">राशिफल लोड हो रहा है...</p>
             </Card>
+          ) : horoscopeError && !horoscopeData ? (
+            <Card className="text-center py-8 space-y-3">
+              <p className="text-xs text-rose-600 dark:text-rose-400 font-semibold">{horoscopeError}</p>
+              <Button size="sm" variant="outline" onClick={() => fetchHoroscope(selectedZodiac)}>
+                पुनः प्रयास करें
+              </Button>
+            </Card>
           ) : (
             horoscopeData && (
               <Card className="space-y-4">
@@ -1380,44 +1619,81 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
 
       {/* --- PDF & DOCUMENT TOOLS --- */}
       {subTab === 'pdf' && (
-        <Card className="max-w-lg mx-auto space-y-4">
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center">
-              <FileText size={22} />
+        <>
+          <Card className="max-w-lg mx-auto space-y-4 print:hidden">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 flex items-center justify-center">
+                <FileText size={22} />
+              </div>
+              <div>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                  टेक्स्ट से PDF व प्रिंट टूल
+                </h3>
+                <p className="text-xs text-slate-500">
+                  अपना दस्तावेज़ लिखें और एक क्लिक में PDF के रूप में प्रिंट / सेव करें
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                टेक्स्ट से PDF व प्रिंट टूल
-              </h3>
-              <p className="text-xs text-slate-500">
-                अपना दस्तावेज़ लिखें और एक क्लिक में PDF के रूप में प्रिंट / सेव करें
-              </p>
+
+            <input
+              type="text"
+              value={pdfTitle}
+              onChange={(e) => setPdfTitle(e.target.value)}
+              placeholder="दस्तावेज़ का शीर्षक..."
+              className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-2.5 text-sm font-bold outline-none focus:border-[#3B26CC]"
+            />
+            <textarea
+              rows={6}
+              value={pdfText}
+              onChange={(e) => setPdfText(e.target.value)}
+              placeholder="यहाँ आवेदन, नोट या दस्तावेज़ सामग्री लिखें..."
+              className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-3 text-sm outline-none focus:border-[#3B26CC] resize-none"
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <Button onClick={() => window.print()} icon={<Printer size={16} />} className="w-full">
+                PDF सेव / प्रिंट करें
+              </Button>
+              <Button
+                variant="outline"
+                icon={<Download size={16} />}
+                className="w-full"
+                onClick={() => {
+                  const content = `${pdfTitle || 'DAINIK दस्तावेज़'}\n${'='.repeat(24)}\n\n${pdfText}`;
+                  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const link = document.createElement('a');
+                  link.href = url;
+                  link.download = `${(pdfTitle || 'dainik-document').replace(/[^a-zA-Z0-9\u0900-\u097F_-]+/g, '_')}.txt`;
+                  document.body.appendChild(link);
+                  link.click();
+                  document.body.removeChild(link);
+                  URL.revokeObjectURL(url);
+                }}
+              >
+                टेक्स्ट (.txt) डाउनलोड
+              </Button>
+            </div>
+          </Card>
+
+          {/* Clean printable container rendered only during print */}
+          <div className="hidden print:block p-6 bg-white text-black">
+            <h1 className="text-2xl font-bold pb-3 mb-4 border-b border-slate-300">
+              {pdfTitle || 'DAINIK दस्तावेज़'}
+            </h1>
+            <div className="whitespace-pre-wrap text-sm leading-relaxed">
+              {pdfText || '(दस्तावेज़ सामग्री खाली है)'}
             </div>
           </div>
-
-          <input
-            type="text"
-            value={pdfTitle}
-            onChange={(e) => setPdfTitle(e.target.value)}
-            placeholder="दस्तावेज़ का शीर्षक..."
-            className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-2.5 text-sm font-bold outline-none focus:border-[#3B26CC]"
-          />
-          <textarea
-            rows={6}
-            value={pdfText}
-            onChange={(e) => setPdfText(e.target.value)}
-            placeholder="यहाँ आवेदन, नोट या दस्तावेज़ सामग्री लिखें..."
-            className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-2xl px-4 py-3 text-sm outline-none focus:border-[#3B26CC] resize-none"
-          />
-
-          <Button onClick={() => window.print()} icon={<Printer size={16} />} className="w-full">
-            PDF सेव / प्रिंट करें
-          </Button>
-        </Card>
+        </>
       )}
 
       {/* AdMob Placement 2: Tools Screen Banner (Never shown during Calculator use) */}
-      {subTab !== 'calculator' && <AdBanner slot="toolsBanner" slotName="Tools Screen Banner" />}
+      {subTab !== 'calculator' && (
+        <div className="print:hidden">
+          <AdBanner slot="toolsBanner" slotName="Tools Screen Banner" />
+        </div>
+      )}
     </div>
   );
 };

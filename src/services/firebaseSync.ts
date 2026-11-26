@@ -41,70 +41,89 @@ const sanitizeAdId = (val: string, fallback: string): string => {
   return trimmed.length >= 5 ? trimmed : fallback;
 };
 
+const inFlightProfileSync = new Map<string, Promise<void>>();
+
 export async function syncUserProfileToFirestore(user: User): Promise<void> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
-  const path = `users/${user.uid}`;
-  const userRef = doc(firestore, 'users', user.uid);
-
-  let existingSnap;
-  try {
-    existingSnap = await getDoc(userRef);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, path);
+  const existingPromise = inFlightProfileSync.get(user.uid);
+  if (existingPromise) {
+    return existingPromise;
   }
 
-  const email = (user.email || 'user@dainik.app').trim().slice(0, 180);
-  const displayName = (user.displayName || email.split('@')[0] || 'DAINIK User').trim().slice(0, 120);
-  const photoURL =
-    user.photoURL && user.photoURL.startsWith('https://')
-      ? user.photoURL.slice(0, 500)
-      : '';
+  const runSync = async () => {
+    const path = `users/${user.uid}`;
+    const userRef = doc(firestore, 'users', user.uid);
 
-  const counts = {
-    notesCount: clampCount(db.getNotes().length),
-    tasksCount: clampCount(db.getTasks().length),
-    expensesCount: clampCount(db.getExpenses().length),
-    khataCount: clampCount(db.getKhataAccounts().length),
+    let existingSnap;
+    try {
+      existingSnap = await getDoc(userRef);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, path);
+    }
+
+    const email = ((user.email || '').trim() || 'user@dainik.app').slice(0, 180);
+    const displayName = (
+      (user.displayName || '').trim() ||
+      email.split('@')[0] ||
+      'DAINIK User'
+    ).slice(0, 120);
+    const photoURL =
+      user.photoURL && user.photoURL.startsWith('https://')
+        ? user.photoURL.slice(0, 500)
+        : '';
+
+    const counts = {
+      notesCount: clampCount(db.getNotes().length),
+      tasksCount: clampCount(db.getTasks().length),
+      expensesCount: clampCount(db.getExpenses().length),
+      khataCount: clampCount(db.getKhataAccounts().length),
+    };
+
+    if (!existingSnap.exists()) {
+      const role: 'user' | 'admin' = isAdminUser(user) ? 'admin' : 'user';
+      try {
+        await setDoc(userRef, {
+          uid: user.uid,
+          displayName,
+          email,
+          photoURL,
+          role,
+          ...counts,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.CREATE, path);
+      }
+    } else {
+      const existingData = existingSnap.data();
+      const role: 'user' | 'admin' = isAdminUser(user)
+        ? 'admin'
+        : existingData?.role === 'admin'
+          ? 'admin'
+          : 'user';
+
+      try {
+        await updateDoc(userRef, {
+          displayName,
+          email,
+          photoURL,
+          role,
+          ...counts,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, path);
+      }
+    }
   };
 
-  if (!existingSnap.exists()) {
-    const role: 'user' | 'admin' = isAdminUser(user) ? 'admin' : 'user';
-    try {
-      await setDoc(userRef, {
-        uid: user.uid,
-        displayName,
-        email,
-        photoURL,
-        role,
-        ...counts,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, path);
-    }
-  } else {
-    const existingData = existingSnap.data();
-    const role: 'user' | 'admin' = isAdminUser(user)
-      ? 'admin'
-      : existingData?.role === 'admin'
-        ? 'admin'
-        : 'user';
-
-    try {
-      await updateDoc(userRef, {
-        displayName,
-        email,
-        photoURL,
-        role,
-        ...counts,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, path);
-    }
-  }
+  const promise = runSync().finally(() => {
+    inFlightProfileSync.delete(user.uid);
+  });
+  inFlightProfileSync.set(user.uid, promise);
+  return promise;
 }
 
 export async function fetchAdMobConfigFromFirestore(): Promise<AdMobSettings | null> {

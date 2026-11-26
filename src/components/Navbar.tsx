@@ -40,7 +40,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   return (
     <>
       {/* Material 3 Royal Purple / Indigo Top App Bar */}
-      <header className="sticky top-0 z-40 h-14 bg-gradient-to-r from-[#3B26CC] via-[#3420B5] to-[#291996] text-white shadow-md shadow-indigo-950/15 px-4 flex items-center justify-between">
+      <header className="print:hidden sticky top-0 z-40 h-14 bg-gradient-to-r from-[#3B26CC] via-[#3420B5] to-[#291996] text-white shadow-md shadow-indigo-950/15 px-4 flex items-center justify-between">
         <button
           type="button"
           onClick={() => onTabChange('home')}
@@ -126,7 +126,7 @@ export const Navbar: React.FC<NavbarProps> = ({
       {/* Material 3 Fixed Bottom Navigation Bar (Mobile) */}
       <nav
         aria-label="मुख्य नेविगेशन"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#141928]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-5 items-center px-1 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
+        className="print:hidden md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#141928]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-5 items-center px-1 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
       >
         {tabs.map((tab) => {
           const isActive = currentTab === tab.id;
