@@ -1,4 +1,5 @@
 import express from 'express';
+import http from 'http';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -13,35 +14,112 @@ async function startServer() {
   const app = express();
   const PORT = process.env.PORT || 3000;
 
-  app.use(express.json());
+  app.use(express.json({ limit: '15mb' }));
+
+  const createGenAIClient = () => {
+    const apiKey = process.env.GEMINI_API_KEY;
+    if (!apiKey) return null;
+    return new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  };
 
   // Gemini AI Backend Proxy Route
   app.post('/api/ai', async (req, res) => {
     try {
       const { prompt, systemInstruction } = req.body;
-      const apiKey = process.env.GEMINI_API_KEY;
+      const ai = createGenAIClient();
 
-      if (!apiKey) {
-        return res.status(500).json({ 
-          error: 'Gemini API key is not configured on the server. Please add GEMINI_API_KEY in secrets.' 
+      if (!ai) {
+        return res.status(500).json({
+          error: 'Gemini API key is not configured on the server. Please add GEMINI_API_KEY in secrets.',
         });
       }
 
-      const ai = new GoogleGenAI({ apiKey });
-      
-      // Use gemini-2.5-flash as default fast model
       const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash',
+        model: 'gemini-4-hydrogen',
         contents: prompt,
-        config: systemInstruction ? {
-          systemInstruction,
-        } : undefined,
+        config: systemInstruction
+          ? {
+              systemInstruction,
+            }
+          : undefined,
       });
 
       res.json({ text: response.text });
     } catch (error: any) {
       console.error('AI API Error:', error);
       res.status(500).json({ error: error.message || 'Failed to generate AI response' });
+    }
+  });
+
+  // Gemini Audio Transcription Route for Notes Voice-to-Text
+  app.post('/api/transcribe', async (req, res) => {
+    try {
+      const { audioBase64, mimeType, language } = req.body || {};
+
+      if (!audioBase64 || typeof audioBase64 !== 'string') {
+        return res.status(400).json({ error: 'Audio data is required for transcription.' });
+      }
+
+      const ai = createGenAIClient();
+      if (!ai) {
+        return res.status(500).json({
+          error: 'Gemini API key is not configured on the server. Please add GEMINI_API_KEY in secrets.',
+        });
+      }
+
+      const cleanMimeType =
+        typeof mimeType === 'string' && mimeType.trim()
+          ? mimeType.split(';')[0].trim().toLowerCase()
+          : 'audio/webm';
+
+      const allowedMimeTypes = new Set([
+        'audio/webm',
+        'audio/mp4',
+        'audio/mpeg',
+        'audio/mp3',
+        'audio/wav',
+        'audio/ogg',
+        'audio/aac',
+        'audio/flac',
+      ]);
+
+      const finalMimeType = allowedMimeTypes.has(cleanMimeType) ? cleanMimeType : 'audio/webm';
+      const langInstruction =
+        language === 'en-IN'
+          ? 'The speaker is speaking primarily in English (Indian accent possible).'
+          : 'The speaker is speaking in Hindi (Devanagari script) or mixed Hindi-English. Use natural Devanagari for Hindi words and clean punctuation.';
+
+      const response = await ai.models.generateContent({
+        model: 'gemini-3.5-transcribe',
+        contents: {
+          parts: [
+            {
+              inlineData: {
+                mimeType: finalMimeType,
+                data: audioBase64,
+              },
+            },
+            {
+              text: `Transcribe this voice note audio accurately into clean, properly punctuated text. ${langInstruction} Return ONLY the transcribed text with no extra commentary or labels. If no speech is audible, return an empty string.`,
+            },
+          ],
+        },
+      });
+
+      const text = (response.text ?? '').trim();
+      res.json({ text });
+    } catch (error: any) {
+      console.error('Audio Transcription Error:', error);
+      res.status(500).json({
+        error: error.message || 'Failed to transcribe audio recording.',
+      });
     }
   });
 
@@ -132,6 +210,8 @@ async function startServer() {
     }
   });
 
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV === 'production') {
     app.use(express.static(path.resolve(__dirname, 'dist')));
     app.get('*', (req, res) => {
@@ -139,13 +219,16 @@ async function startServer() {
     });
   } else {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR === 'true' ? false : { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  app.listen(Number(PORT), '0.0.0.0', () => {
+  httpServer.listen(Number(PORT), '0.0.0.0', () => {
     console.log(`DAINIK server running on port ${PORT}`);
   });
 }

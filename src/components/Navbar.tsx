@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { TabType } from '../types';
 import { DainikLogo } from './DainikLogo';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface NavbarProps {
   currentTab: TabType;
@@ -70,6 +71,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         </nav>
 
         <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton variant="header" />
           {!isOnline && (
             <span
               className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-400/20 text-amber-100 text-[11px] font-semibold"

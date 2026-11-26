@@ -24,8 +24,19 @@ import {
   Note,
   Task,
   Expense,
+  Reminder,
 } from './types';
+import { BellRing, Check, X } from 'lucide-react';
 import { Dialog, Button } from './components/UI';
+import {
+  formatTime12h,
+  getCurrentTimeHHMM,
+  getLocalDateStr,
+  isReminderDoneForDate,
+  isTaskDoneForDate,
+  toggleReminderForDate,
+  toggleTaskForDate,
+} from './utils/recurring';
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState<TabType>('home');
@@ -44,6 +55,16 @@ export default function App() {
   const [quickAddType, setQuickAddType] = useState<'note' | 'task' | 'expense' | 'reminder' | null>(null);
   const [quickTitle, setQuickTitle] = useState('');
   const [quickAmount, setQuickAmount] = useState('');
+  const [quickTime, setQuickTime] = useState('09:00');
+  const [quickRecurrence, setQuickRecurrence] = useState<'daily' | 'none'>('daily');
+
+  // Active Due Reminder Banner
+  const [activeDueReminder, setActiveDueReminder] = useState<{
+    kind: 'reminder' | 'task';
+    id: string;
+    title: string;
+    time: string;
+  } | null>(null);
 
   useEffect(() => {
     void testConnection();
@@ -103,6 +124,121 @@ export default function App() {
     };
   }, [settings]);
 
+  // Check for due daily/scheduled reminders every 30s while app is open
+  useEffect(() => {
+    if (!settings.enableNotifications) return;
+
+    const checkDueReminders = () => {
+      const today = getLocalDateStr();
+      const nowHHMM = getCurrentTimeHHMM();
+      const storageKey = 'dainik_notified_alerts_v1';
+
+      let firedToday: Record<string, string[]> = {};
+      try {
+        firedToday = JSON.parse(localStorage.getItem(storageKey) || '{}');
+      } catch {
+        firedToday = {};
+      }
+      const alreadyFired = new Set(firedToday[today] || []);
+
+      const reminders = db.getReminders();
+      const dueReminder = reminders.find((r) => {
+        if (isReminderDoneForDate(r, today)) return false;
+        if (r.recurrence === 'none' && r.date !== today) return false;
+        const alertKey = `rem_${r.id}_${r.time}`;
+        return r.time === nowHHMM && !alreadyFired.has(alertKey);
+      });
+
+      if (dueReminder) {
+        const alertKey = `rem_${dueReminder.id}_${dueReminder.time}`;
+        alreadyFired.add(alertKey);
+        localStorage.setItem(storageKey, JSON.stringify({ [today]: Array.from(alreadyFired) }));
+
+        setActiveDueReminder({
+          kind: 'reminder',
+          id: dueReminder.id,
+          title: dueReminder.title,
+          time: dueReminder.time,
+        });
+
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          try {
+            new Notification('DAINIK रिमाइंडर', {
+              body: `${dueReminder.title} (${formatTime12h(dueReminder.time)})`,
+              icon: '/pwa-192x192.png',
+            });
+          } catch {
+            // Ignore browser notification constructor errors in restricted webviews
+          }
+        }
+        return;
+      }
+
+      const tasks = db.getTasks();
+      const dueTask = tasks.find((t) => {
+        if (!t.reminderEnabled || !t.dueTime) return false;
+        if (isTaskDoneForDate(t, today)) return false;
+        if (t.recurrence === 'none' && t.dueDate !== today) return false;
+        const alertKey = `task_${t.id}_${t.dueTime}`;
+        return t.dueTime === nowHHMM && !alreadyFired.has(alertKey);
+      });
+
+      if (dueTask && dueTask.dueTime) {
+        const alertKey = `task_${dueTask.id}_${dueTask.dueTime}`;
+        alreadyFired.add(alertKey);
+        localStorage.setItem(storageKey, JSON.stringify({ [today]: Array.from(alreadyFired) }));
+
+        setActiveDueReminder({
+          kind: 'task',
+          id: dueTask.id,
+          title: dueTask.title,
+          time: dueTask.dueTime,
+        });
+
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          try {
+            new Notification('DAINIK दैनिक कार्य रिमाइंडर', {
+              body: `${dueTask.title} (${formatTime12h(dueTask.dueTime)})`,
+              icon: '/pwa-192x192.png',
+            });
+          } catch {
+            // Ignore notification errors
+          }
+        }
+      }
+    };
+
+    checkDueReminders();
+    const timer = window.setInterval(checkDueReminders, 30000);
+    return () => window.clearInterval(timer);
+  }, [settings.enableNotifications]);
+
+  const handleCompleteDueBanner = () => {
+    if (!activeDueReminder) return;
+    const today = getLocalDateStr();
+    if (activeDueReminder.kind === 'reminder') {
+      const updated = db.getReminders().map((r) =>
+        r.id === activeDueReminder.id ? toggleReminderForDate(r, today) : r
+      );
+      db.saveReminders(updated);
+      const toggled = updated.find((r) => r.id === activeDueReminder.id);
+      if (toggled?.linkedTaskId) {
+        db.saveTasks(
+          db.getTasks().map((t) =>
+            t.id === toggled.linkedTaskId ? toggleTaskForDate(t, today) : t
+          )
+        );
+      }
+    } else {
+      db.saveTasks(
+        db.getTasks().map((t) =>
+          t.id === activeDueReminder.id ? toggleTaskForDate(t, today) : t
+        )
+      );
+    }
+    setActiveDueReminder(null);
+  };
+
   const handleNavigate = (tab: TabType, sub?: string) => {
     setCurrentTab(tab);
     if (tab === 'productivity' && sub) setProductivitySub(sub as ProductivitySubTab);
@@ -156,7 +292,7 @@ export default function App() {
         id: 'e_' + Date.now(),
         type: 'expense',
         amount: parseFloat(quickAmount) || 100,
-        date: new Date().toISOString().split('T')[0],
+        date: getLocalDateStr(),
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         description: quickTitle || 'दैनिक खर्च (Quick Expense)',
         category: 'Food',
@@ -165,10 +301,46 @@ export default function App() {
       db.saveExpenses([newExp, ...expenses]);
       setCurrentTab('finance');
       setFinanceSub('expenses');
+    } else if (quickAddType === 'reminder') {
+      const today = getLocalDateStr();
+      const newTaskId = 't_' + Date.now();
+      const newReminder: Reminder = {
+        id: 'r_' + Date.now(),
+        title: quickTitle.trim(),
+        date: today,
+        time: quickTime || '09:00',
+        recurrence: quickRecurrence,
+        category: 'Health',
+        completed: false,
+        completedDates: [],
+        linkedTaskId: newTaskId,
+      };
+      db.saveReminders([newReminder, ...db.getReminders()]);
+
+      const newTask: Task = {
+        id: newTaskId,
+        title: quickTitle.trim(),
+        dueDate: today,
+        dueTime: quickTime || '09:00',
+        priority: 'high',
+        category: 'Health',
+        recurrence: quickRecurrence,
+        completed: false,
+        completedDates: [],
+        reminderEnabled: true,
+        checklist: [],
+        createdAt: Date.now(),
+      };
+      db.saveTasks([newTask, ...db.getTasks()]);
+
+      setCurrentTab('productivity');
+      setProductivitySub('tasks');
     }
 
     setQuickTitle('');
     setQuickAmount('');
+    setQuickTime('09:00');
+    setQuickRecurrence('daily');
     setQuickAddType(null);
   };
 
@@ -186,6 +358,40 @@ export default function App() {
         />
 
         <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-4">
+          {activeDueReminder && (
+            <div className="mb-4 rounded-2xl bg-[#3B26CC] text-white p-3.5 shadow-lg flex items-center justify-between gap-3 animate-fade-in">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                  <BellRing size={18} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-semibold text-indigo-100">
+                    रिमाइंडर समय · {formatTime12h(activeDueReminder.time)}
+                  </p>
+                  <p className="text-sm font-bold truncate">{activeDueReminder.title}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCompleteDueBanner}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold transition-colors"
+                >
+                  <Check size={14} />
+                  <span>पूर्ण</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveDueReminder(null)}
+                  aria-label="Dismiss reminder"
+                  className="p-1.5 rounded-xl bg-white/15 hover:bg-white/25 transition-colors"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+          )}
+
           {currentTab === 'home' && (
             <HomeScreen
               onNavigate={handleNavigate}
@@ -226,7 +432,7 @@ export default function App() {
                 ? 'नया टास्क जोड़ें'
                 : quickAddType === 'expense'
                   ? 'खर्च दर्ज करें'
-                  : 'रिमाइंडर जोड़ें'
+                  : 'दैनिक रिमाइंडर जोड़ें'
           }
         >
           <div className="space-y-4">
@@ -236,7 +442,13 @@ export default function App() {
               </label>
               <input
                 type="text"
-                placeholder={quickAddType === 'expense' ? 'उदा. चाय और नाश्ता...' : 'यहाँ दर्ज करें...'}
+                placeholder={
+                  quickAddType === 'expense'
+                    ? 'उदा. चाय और नाश्ता...'
+                    : quickAddType === 'reminder'
+                      ? 'उदा. सुबह की दवाई लेना...'
+                      : 'यहाँ दर्ज करें...'
+                }
                 value={quickTitle}
                 onChange={(e) => setQuickTitle(e.target.value)}
                 className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm outline-none focus:border-indigo-600"
@@ -256,6 +468,35 @@ export default function App() {
                   onChange={(e) => setQuickAmount(e.target.value)}
                   className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-3 text-sm outline-none focus:border-indigo-600"
                 />
+              </div>
+            )}
+
+            {quickAddType === 'reminder' && (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                    समय (Time)
+                  </label>
+                  <input
+                    type="time"
+                    value={quickTime}
+                    onChange={(e) => setQuickTime(e.target.value)}
+                    className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-3 text-sm outline-none focus:border-indigo-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-gray-700 dark:text-gray-300 mb-1">
+                    दोहराव (Repeat)
+                  </label>
+                  <select
+                    value={quickRecurrence}
+                    onChange={(e) => setQuickRecurrence(e.target.value as 'daily' | 'none')}
+                    className="w-full bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-xl px-3 py-3 text-sm outline-none focus:border-indigo-600"
+                  >
+                    <option value="daily">रोज़ाना (Daily)</option>
+                    <option value="none">एक बार (Once)</option>
+                  </select>
+                </div>
               </div>
             )}
 

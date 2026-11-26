@@ -21,7 +21,9 @@ import {
   Languages,
   ChevronRight,
   Lock,
+  Smartphone,
 } from 'lucide-react';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import { db } from '../storage/db';
 import { DEFAULT_ADMOB_CONFIG, isNativeAndroidWrapper } from '../config/admob';
 import { auth, googleProvider } from '../firebase';
@@ -491,6 +493,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               className="hidden"
             />
           </div>
+        </div>
+
+        {/* Install on Mobile (PWA) Row */}
+        <div className="p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-[#3B26CC] dark:text-indigo-400 flex items-center justify-center shrink-0">
+              <Smartphone size={18} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">मोबाइल में इंस्टॉल करें</h4>
+              <p className="text-xs text-slate-500">होम स्क्रीन पर ऐप आइकन जोड़ें और ऑफ़लाइन चलाएं</p>
+            </div>
+          </div>
+          <PWAInstallButton variant="card" />
         </div>
 
         {/* About Row */}

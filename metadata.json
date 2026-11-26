@@ -1,6 +1,6 @@
 {
   "name": "DAINIK",
   "description": "रोज़ के काम, एक ही ऐप में - All-in-one daily utility app for Indian users",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -12,6 +12,7 @@ interface SpeechRecognitionResult {
 }
 
 interface SpeechRecognitionEventLike {
+  resultIndex?: number;
   results: {
     [index: number]: SpeechRecognitionResult;
     length: number;
@@ -46,6 +47,49 @@ const getSpeechRecognitionCtor = (): SpeechRecognitionCtor | null => {
 };
 
 export const isSpeechRecognitionSupported = (): boolean => getSpeechRecognitionCtor() !== null;
+
+export const isAudioRecordingSupported = (): boolean =>
+  typeof window !== 'undefined' &&
+  typeof navigator !== 'undefined' &&
+  Boolean(navigator.mediaDevices?.getUserMedia) &&
+  typeof MediaRecorder !== 'undefined';
+
+export const getSupportedAudioMimeType = (): string => {
+  if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
+    return 'audio/webm';
+  }
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+    'audio/ogg',
+  ];
+  return candidates.find((type) => MediaRecorder.isTypeSupported(type)) || 'audio/webm';
+};
+
+export const blobToBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const base64 = result.includes(',') ? result.split(',')[1] : result;
+      if (base64) {
+        resolve(base64);
+      } else {
+        reject(new Error('Failed to encode audio data'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Failed to read recorded audio'));
+    reader.readAsDataURL(blob);
+  });
+
+export const formatRecordingTime = (totalSeconds: number): string => {
+  const safe = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+};
 
 export const isSpeechSynthesisSupported = (): boolean =>
   typeof window !== 'undefined' && 'speechSynthesis' in window;
@@ -148,6 +192,86 @@ export const startVoiceListening = (options: {
     };
   } catch {
     options.onError?.('वॉइस पहचान शुरू नहीं हो सकी।');
+    options.onEnd?.();
+    return null;
+  }
+};
+
+export const startContinuousVoiceDictation = (options: {
+  lang?: 'hi-IN' | 'en-IN';
+  onInterim?: (transcript: string) => void;
+  onFinal: (transcript: string) => void;
+  onError?: (message: string) => void;
+  onEnd?: () => void;
+}): (() => void) | null => {
+  const Ctor = getSpeechRecognitionCtor();
+  if (!Ctor) {
+    options.onError?.('लाइव वॉइस डिक्टेशन इस ब्राउज़र में उपलब्ध नहीं है। ऑडियो रिकॉर्डिंग मोड का उपयोग करें।');
+    options.onEnd?.();
+    return null;
+  }
+
+  let manuallyStopped = false;
+
+  try {
+    const recognition = new Ctor();
+    recognition.lang = options.lang || 'hi-IN';
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+    recognition.continuous = true;
+
+    recognition.onresult = (event) => {
+      const startIndex = event.resultIndex ?? 0;
+      let interimChunk = '';
+      let finalChunk = '';
+
+      for (let i = startIndex; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        const phrase = res?.[0]?.transcript || '';
+        if (!phrase) continue;
+        if (res.isFinal) {
+          finalChunk += phrase + ' ';
+        } else {
+          interimChunk += phrase;
+        }
+      }
+
+      if (finalChunk.trim()) {
+        options.onFinal(finalChunk.trim());
+      }
+      options.onInterim?.(interimChunk.trim());
+    };
+
+    recognition.onerror = (event) => {
+      if (event.error === 'aborted' && manuallyStopped) return;
+      const msg =
+        event.error === 'not-allowed' || event.error === 'service-not-allowed'
+          ? 'माइक्रोफोन अनुमति नहीं मिली। कृपया ब्राउज़र सेटिंग्स में Mic अनुमति दें।'
+          : event.error === 'no-speech'
+            ? 'कोई आवाज़ सुनाई नहीं दी। बोलते रहें या ऑडियो रिकॉर्डिंग आज़माएं।'
+            : event.error === 'network'
+              ? 'लाइव स्पीच नेटवर्क त्रुटि। कृपया इंटरनेट जांचें या ऑडियो रिकॉर्डिंग आज़माएं।'
+              : 'वॉइस डिक्टेशन में त्रुटि आई।';
+      options.onError?.(msg);
+    };
+
+    recognition.onend = () => {
+      options.onInterim?.('');
+      options.onEnd?.();
+    };
+
+    recognition.start();
+
+    return () => {
+      manuallyStopped = true;
+      try {
+        recognition.stop();
+      } catch {
+        // Ignore stop errors
+      }
+    };
+  } catch {
+    options.onError?.('लाइव वॉइस डिक्टेशन शुरू नहीं हो सकी।');
     options.onEnd?.();
     return null;
   }

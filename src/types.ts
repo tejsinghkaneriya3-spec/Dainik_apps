@@ -63,9 +63,11 @@ export interface Task {
   dueDate: string; // YYYY-MM-DD
   dueTime?: string;
   priority: 'low' | 'medium' | 'high';
-  category: 'Personal' | 'Work' | 'Shopping' | 'Study' | 'Custom';
+  category: 'Personal' | 'Work' | 'Shopping' | 'Study' | 'Health' | 'Custom';
   recurrence: 'none' | 'daily' | 'weekly' | 'monthly';
   completed: boolean;
+  completedDates?: string[]; // YYYY-MM-DD history for recurring tasks
+  reminderEnabled?: boolean;
   checklist: { id: string; text: string; completed: boolean }[];
   createdAt: number;
 }
@@ -99,6 +101,8 @@ export interface Reminder {
   recurrence: 'none' | 'daily' | 'weekly' | 'monthly';
   category: string;
   completed: boolean;
+  completedDates?: string[];
+  linkedTaskId?: string;
 }
 
 export interface VaultDocument {

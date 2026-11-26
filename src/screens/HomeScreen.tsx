@@ -21,6 +21,13 @@ import {
 import { db } from '../storage/db';
 import { Card, AdBanner } from '../components/UI';
 import { TabType } from '../types';
+import {
+  formatTime12h,
+  getLocalDateStr,
+  getRecurrenceLabel,
+  isTaskDoneForDate,
+  toggleTaskForDate,
+} from '../utils/recurring';
 
 interface HomeScreenProps {
   onNavigate: (tab: TabType, sub?: string) => void;
@@ -55,8 +62,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       .catch(() => {});
   }, []);
 
-  const pendingTasks = tasks.filter((t) => !t.completed);
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = getLocalDateStr();
+  const pendingTasks = tasks.filter((t) => !isTaskDoneForDate(t, todayStr));
 
   const hour = new Date().getHours();
   let greeting = 'नमस्ते!';
@@ -91,9 +98,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const balance = totalIncome - totalExpense;
 
   const handleToggleHomeTask = (id: string) => {
-    const updated = tasks.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t));
+    const updated = tasks.map((t) => (t.id === id ? toggleTaskForDate(t, todayStr) : t));
     setTasks(updated);
     db.saveTasks(updated);
+
+    const toggled = updated.find((t) => t.id === id);
+    const reminders = db.getReminders();
+    if (toggled && reminders.some((r) => r.linkedTaskId === id)) {
+      const doneToday = isTaskDoneForDate(toggled, todayStr);
+      db.saveReminders(
+        reminders.map((r) => {
+          if (r.linkedTaskId !== id) return r;
+          const dates = Array.isArray(r.completedDates) ? r.completedDates : [];
+          const nextDates = doneToday
+            ? Array.from(new Set([...dates, todayStr]))
+            : dates.filter((d) => d !== todayStr);
+          return { ...r, completed: doneToday, completedDates: nextDates };
+        })
+      );
+    }
   };
 
   const handleToggleHomeHabit = (id: string) => {
@@ -324,36 +347,47 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <p className="text-xs text-slate-400 py-6 text-center">आज के सभी कार्य पूरे हो गए हैं!</p>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
-              {pendingTasks.slice(0, 3).map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => handleToggleHomeTask(t.id)}
-                  className="w-full py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-xl px-1 transition-colors"
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {t.completed ? (
-                      <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
-                    ) : (
-                      <Circle size={18} className="text-[#3B26CC] dark:text-indigo-400 shrink-0" />
-                    )}
-                    <span className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate">
-                      {t.title}
-                    </span>
-                  </div>
-                  <span
-                    className={`text-[11px] font-bold shrink-0 ${
-                      t.priority === 'high'
-                        ? 'text-rose-600'
-                        : t.priority === 'medium'
-                          ? 'text-amber-600'
-                          : 'text-emerald-600'
-                    }`}
+              {pendingTasks.slice(0, 3).map((t) => {
+                const doneToday = isTaskDoneForDate(t, todayStr);
+                const recLabel = getRecurrenceLabel(t.recurrence);
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => handleToggleHomeTask(t.id)}
+                    className="w-full py-2.5 flex items-center justify-between gap-2 text-left hover:bg-slate-50/70 dark:hover:bg-slate-800/40 rounded-xl px-1 transition-colors"
                   >
-                    {t.priority === 'high' ? 'उच्च' : t.priority === 'medium' ? 'मध्यम' : 'कम'}
-                  </span>
-                </button>
-              ))}
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {doneToday ? (
+                        <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
+                      ) : (
+                        <Circle size={18} className="text-[#3B26CC] dark:text-indigo-400 shrink-0" />
+                      )}
+                      <div className="min-w-0">
+                        <span className="text-sm font-medium text-slate-800 dark:text-slate-200 truncate block">
+                          {t.title}
+                        </span>
+                        {(recLabel || t.dueTime) && (
+                          <span className="text-[10px] font-semibold text-[#3B26CC] dark:text-indigo-300 block">
+                            {[recLabel, formatTime12h(t.dueTime)].filter(Boolean).join(' · ')}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[11px] font-bold shrink-0 ${
+                        t.priority === 'high'
+                          ? 'text-rose-600'
+                          : t.priority === 'medium'
+                            ? 'text-amber-600'
+                            : 'text-emerald-600'
+                      }`}
+                    >
+                      {t.priority === 'high' ? 'उच्च' : t.priority === 'medium' ? 'मध्यम' : 'कम'}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           )}
         </Card>
