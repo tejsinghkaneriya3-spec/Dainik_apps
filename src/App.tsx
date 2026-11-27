@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { getRedirectResult, onAuthStateChanged, User } from 'firebase/auth';
 import { Navbar } from './components/Navbar';
 import { UniversalSearchModal } from './components/UniversalSearchModal';
@@ -92,26 +93,34 @@ export default function App() {
         });
     }
 
-    getRedirectResult(auth)
-      .then((result) => {
-        if (result?.user && navigator.onLine) {
-          syncUserProfileToFirestore(result.user).catch((err) => {
-            console.error('Failed to sync user profile after redirect:', err);
-          });
-        }
-      })
-      .catch((err: unknown) => {
-        console.error('Redirect auth result error:', err);
-        const code = (err as { code?: string })?.code || '';
-        const msg = (err as { message?: string })?.message || '';
-        if (code) {
-          setRedirectAuthError(
-            code === 'auth/unauthorized-domain'
-              ? `डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत नहीं है।`
-              : `Google Redirect लॉगिन त्रुटि (${code}): ${msg}`
-          );
-        }
-      });
+    if (!Capacitor.isNativePlatform()) {
+      getRedirectResult(auth)
+        .then((result) => {
+          if (result?.user && navigator.onLine) {
+            syncUserProfileToFirestore(result.user).catch((err) => {
+              console.error('Failed to sync user profile after redirect:', err);
+            });
+          }
+        })
+        .catch((err: unknown) => {
+          console.error('Redirect auth result error:', err);
+          const wasRedirecting =
+            typeof window !== 'undefined' &&
+            sessionStorage.getItem('dainik_redirect_login_in_progress');
+          if (wasRedirecting) {
+            sessionStorage.removeItem('dainik_redirect_login_in_progress');
+            const code = (err as { code?: string })?.code || '';
+            const msg = (err as { message?: string })?.message || '';
+            if (code) {
+              setRedirectAuthError(
+                code === 'auth/unauthorized-domain'
+                  ? `डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत नहीं है।`
+                  : `Google Redirect लॉगिन त्रुटि (${code}): ${msg}`
+              );
+            }
+          }
+        });
+    }
 
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       setCurrentUser(user);

@@ -4,6 +4,7 @@ import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 export const ADMIN_EMAIL = 'tejsinghkaneriya3@gmail.com';
+export const firebaseOAuthClientId = firebaseConfig.oAuthClientId;
 
 const app = initializeApp(firebaseConfig);
 export const firestore = getFirestore(app, firebaseConfig.firestoreDatabaseId);

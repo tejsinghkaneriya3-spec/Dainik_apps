@@ -34,9 +34,41 @@ jobs:
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           mkdir -p "$SDK_DIR/licenses"
-          SDKMANAGER="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
-          if [ -x "$SDKMANAGER" ]; then
-            yes 2>/dev/null | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+          cat << 'EOF' > "$SDK_DIR/licenses/android-sdk-license"
+24333f8a63b6825ea9c5514f83c2829b004d1fee
+d56f5187479451eabf01fb78af6dfcb131a6481e
+8933bad161af6b78b1a82649512f0ae1024dd8aac
+EOF
+          cat << 'EOF' > "$SDK_DIR/licenses/android-sdk-preview-license"
+84831b9409646a918e30573bab4c9c91346d8abd
+EOF
+          cat << 'EOF' > "$SDK_DIR/licenses/android-sdk-arm-dbt-license"
+859f310322f478de047e85218a11e31335360a9c
+EOF
+          cat << 'EOF' > "$SDK_DIR/licenses/google-gdk-license"
+601085b94cd77f6b54ee86482f80c0c600140308
+EOF
+          cat << 'EOF' > "$SDK_DIR/licenses/mips-android-sysimage-license"
+e9acab5b5fbb560a72c1145abcb9303349523f25
+EOF
+          for tool in "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/cmdline-tools/*/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"; do
+            if [ -x "$tool" ]; then
+              yes 2>/dev/null | "$tool" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
+              break
+            fi
+          done
+
+      - name: Cache Android Debug Keystore
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: dainik-debug-keystore-v1
+
+      - name: Ensure Android Debug Keystore
+        run: |
+          mkdir -p ~/.android
+          if [ ! -f ~/.android/debug.keystore ]; then
+            keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
       - name: Install Dependencies
@@ -47,13 +79,13 @@ jobs:
 
       - name: Install Capacitor & Generate Android Project
         run: |
-          npm install --no-save @capacitor/core@^7.0.0 @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 --legacy-peer-deps
+          npm install --no-save @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 --legacy-peer-deps
           if [ ! -d "android" ]; then
             npx cap add android
           fi
           npx cap sync android
 
-      - name: Configure Android Permissions & App Icons
+      - name: Configure Android Permissions, SocialLogin & App Icons
         run: |
           node << 'EOF'
           const fs = require("fs");
@@ -74,6 +106,45 @@ jobs:
             }
             fs.writeFileSync(manifestPath, xml, "utf8");
           }
+
+          const mainActivityPath = "android/app/src/main/java/com/dainik/app/MainActivity.java";
+          if (fs.existsSync(mainActivityPath)) {
+            const updatedMainActivity = `package com.dainik.app;
+
+import android.content.Intent;
+import android.util.Log;
+import com.getcapacitor.BridgeActivity;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginHandle;
+import ee.forgr.capacitor.social.login.GoogleProvider;
+import ee.forgr.capacitor.social.login.ModifiedMainActivityForSocialLoginPlugin;
+import ee.forgr.capacitor.social.login.SocialLoginPlugin;
+
+public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode >= GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MIN && requestCode < GoogleProvider.REQUEST_AUTHORIZE_GOOGLE_MAX) {
+            PluginHandle pluginHandle = getBridge().getPlugin("SocialLogin");
+            if (pluginHandle == null) {
+                Log.i("Google Activity Result", "SocialLogin handle is null");
+                return;
+            }
+            Plugin plugin = pluginHandle.getInstance();
+            if (!(plugin instanceof SocialLoginPlugin)) {
+                Log.i("Google Activity Result", "SocialLogin plugin instance mismatch");
+                return;
+            }
+            ((SocialLoginPlugin) plugin).handleGoogleLoginIntent(requestCode, data);
+        }
+    }
+
+    @Override
+    public void IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin() {}
+}
+`;
+            fs.writeFileSync(mainActivityPath, updatedMainActivity, "utf8");
+          }
           EOF
           for dir in android/app/src/main/res/mipmap-*dpi; do
             if [ -f "public/pwa-512x512.png" ] && [ -d "$dir" ]; then
@@ -92,6 +163,20 @@ jobs:
           ./gradlew assembleDebug --no-daemon
           cp app/build/outputs/apk/debug/app-debug.apk ../DAINIK-debug.apk
           ls -lh ../DAINIK-debug.apk
+
+      - name: Print APK Signing SHA-1 for Firebase Google Login
+        run: |
+          if [ -f ~/.android/debug.keystore ]; then
+            SHA_INFO=$(keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:")
+            echo "$SHA_INFO"
+            {
+              echo "### Android APK Signing Certificates (\`com.dainik.app\`)"
+              echo '```text'
+              echo "$SHA_INFO"
+              echo '```'
+              echo "Add this SHA-1 to Firebase Console -> Project Settings -> Your apps -> Android App (com.dainik.app) for Google Sign-In."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload DAINIK APK Artifact
         uses: actions/upload-artifact@v4

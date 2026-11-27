@@ -1,5 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { signInWithPopup, signInWithRedirect, signOut, User } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { SocialLogin } from '@capgo/capacitor-social-login';
+import {
+  GoogleAuthProvider,
+  signInWithCredential,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut,
+  User,
+} from 'firebase/auth';
 import {
   Moon,
   Sun,
@@ -33,7 +42,7 @@ import {
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { db } from '../storage/db';
 import { DEFAULT_ADMOB_CONFIG, isNativeAndroidWrapper } from '../config/admob';
-import { auth, googleProvider } from '../firebase';
+import { auth, firebaseOAuthClientId, googleProvider } from '../firebase';
 import {
   CloudUserRecord,
   saveAdMobConfigToFirestore,
@@ -125,6 +134,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     return () => unsubscribe();
   }, [authReady, currentUser, isAdmin]);
 
+  const nativeSocialInitializedRef = useRef(false);
+
   const handleGoogleSignIn = async () => {
     setAuthError(null);
     if (!navigator.onLine) {
@@ -135,6 +146,46 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
     setIsAuthBusy(true);
     try {
+      if (Capacitor.isNativePlatform()) {
+        if (!firebaseOAuthClientId) {
+          throw new Error('Firebase OAuth Client ID कॉन्फ़िगर नहीं है।');
+        }
+        if (!nativeSocialInitializedRef.current) {
+          await SocialLogin.initialize({
+            google: {
+              webClientId: firebaseOAuthClientId,
+              mode: 'online',
+            },
+          });
+          nativeSocialInitializedRef.current = true;
+        }
+
+        const loginRes = await SocialLogin.login({
+          provider: 'google',
+          options: {
+            style: 'standard',
+            filterByAuthorizedAccounts: false,
+          },
+        });
+
+        const idToken =
+          loginRes?.result && 'idToken' in loginRes.result ? loginRes.result.idToken : null;
+
+        if (!idToken) {
+          throw new Error('Google से ID टोकन प्राप्त नहीं हुआ। कृपया पुनः प्रयास करें।');
+        }
+
+        const credential = GoogleAuthProvider.credential(idToken);
+        const cred = await signInWithCredential(auth, credential);
+        setShowRedirectFallback(false);
+        setAuthError(null);
+        showToast('success', `स्वागत है, ${cred.user.displayName || cred.user.email}!`);
+        syncUserProfileToFirestore(cred.user).catch((syncErr) => {
+          console.error('Firestore profile sync warning after native login:', syncErr);
+        });
+        return;
+      }
+
       const cred = await signInWithPopup(auth, googleProvider);
       setShowRedirectFallback(false);
       setAuthError(null);
@@ -145,10 +196,32 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     } catch (err: unknown) {
       console.error('Google Sign-In error:', err);
       const code = (err as { code?: string })?.code || '';
-      const rawMessage = (err as { message?: string })?.message || '';
+      const rawMessage =
+        err instanceof Error ? err.message : (err as { message?: string })?.message || '';
+      const lowerMsg = rawMessage.toLowerCase();
       let msg = 'Google लॉगिन में समस्या आई। कृपया पुनः प्रयास करें।';
 
-      if (code === 'auth/popup-closed-by-user') {
+      if (Capacitor.isNativePlatform()) {
+        if (
+          lowerMsg.includes('cancel') ||
+          lowerMsg.includes('12501') ||
+          lowerMsg.includes('user canceled')
+        ) {
+          msg = 'Google लॉगिन रद्द कर दिया गया।';
+        } else if (
+          lowerMsg.includes('no credential') ||
+          lowerMsg.includes('developer_error') ||
+          lowerMsg.includes('10:') ||
+          lowerMsg.includes('16:') ||
+          lowerMsg.includes('reauth') ||
+          lowerMsg.includes('sha')
+        ) {
+          msg =
+            'Android APK में Google लॉगिन चालू करने के लिए Firebase Console → Project Settings → Your apps → Add Android App (com.dainik.app) में GitHub Actions Build Summary से APK का SHA-1 जोड़ें, या फ़ोन में Google खाता जांचें।';
+        } else if (rawMessage) {
+          msg = `APK Google लॉगिन त्रुटि: ${rawMessage}`;
+        }
+      } else if (code === 'auth/popup-closed-by-user') {
         msg = 'लॉगिन पॉपअप पूरा होने से पहले बंद हो गया। यदि मोबाइल/PWA में पॉपअप काम न करे, तो नीचे "Redirect से लॉगिन करें" आज़माएं।';
         setShowRedirectFallback(true);
       } else if (code === 'auth/cancelled-popup-request') {
@@ -161,7 +234,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         msg = 'ब्राउज़र या ऐप व्यू ने लॉगिन पॉपअप ब्लॉक किया है। कृपया पॉपअप की अनुमति दें या नीचे "Redirect से लॉगिन करें" चुनें।';
         setShowRedirectFallback(true);
       } else if (code === 'auth/unauthorized-domain') {
-        msg = `यह डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत (Authorized) नहीं है। Firebase Console → Authentication → Settings → Authorized domains में इसे जोड़ें।`;
+        msg = `यह डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत (Authorized) नहीं है। नया APK GitHub Actions से बिल्ड करके इंस्टॉल करें या Firebase Console → Authorized domains में इसे जोड़ें।`;
       } else if (code === 'auth/operation-not-allowed') {
         msg = 'Firebase Console में Google Sign-In विकल्प सक्रिय (Enable) नहीं है।';
       } else if (code === 'auth/network-request-failed') {
@@ -188,6 +261,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     }
     setIsAuthBusy(true);
     try {
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('dainik_redirect_login_in_progress', '1');
+      }
       await signInWithRedirect(auth, googleProvider);
     } catch (err: unknown) {
       console.error('Google Redirect Sign-In error:', err);
@@ -205,6 +281,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const handleSignOut = async () => {
     setIsAuthBusy(true);
     try {
+      if (Capacitor.isNativePlatform()) {
+        await SocialLogin.logout({ provider: 'google' }).catch(() => {});
+      }
       await signOut(auth);
       showToast('success', 'आप सफलतापूर्वक लॉगआउट हो गए हैं।');
     } catch {

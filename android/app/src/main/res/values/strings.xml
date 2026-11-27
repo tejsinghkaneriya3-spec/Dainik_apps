@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DAINIK</string>
+    <string name="title_activity_main">DAINIK</string>
+    <string name="package_name">com.dainik.app</string>
+    <string name="custom_url_scheme">com.dainik.app</string>
+</resources>
