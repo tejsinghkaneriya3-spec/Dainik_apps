@@ -9,7 +9,7 @@ on:
 
 jobs:
   build-apk:
-    name: Build Debug APK
+    name: Build Release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -48,19 +48,6 @@ jobs:
             echo "Warning: sdkmanager not found under $SDK_DIR"
           fi
 
-      - name: Cache Android Debug Keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: dainik-debug-keystore-v3
-
-      - name: Ensure Android Debug Keystore
-        run: |
-          mkdir -p ~/.android
-          if [ ! -f ~/.android/debug.keystore ]; then
-            keytool -genkey -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
-
       - name: Install Dependencies
         run: npm install --legacy-peer-deps
 
@@ -84,7 +71,66 @@ jobs:
           VITE_ADMOB_APP_ID: ${{ secrets.VITE_ADMOB_APP_ID }}
         run: node scripts/configure-android.js
 
-      - name: Build Debug APK
+      - name: Decode Release Keystore & Configure Signing
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          mkdir -p android/app
+          echo "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/dainik-release.jks
+
+          cat <<EOF > android/keystore.properties
+          storeFile=dainik-release.jks
+          storePassword=${RELEASE_STORE_PASSWORD}
+          keyAlias=${RELEASE_KEY_ALIAS}
+          keyPassword=${RELEASE_KEY_PASSWORD}
+          EOF
+
+          node -e '
+          const fs = require("fs");
+          const gradlePath = "android/app/build.gradle";
+          let content = fs.readFileSync(gradlePath, "utf8");
+
+          const signingBlock = `
+          def keystorePropertiesFile = rootProject.file("keystore.properties")
+          def keystoreProperties = new Properties()
+          if (keystorePropertiesFile.exists()) {
+              keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+          }
+          `;
+
+          if (!content.includes("keystore.properties")) {
+            content = content.replace(/android\s*\{/, `${signingBlock}\nandroid {`);
+          }
+
+          if (!content.includes("signingConfigs")) {
+            content = content.replace(
+              /buildTypes\s*\{/,
+              `signingConfigs {
+                  release {
+                      if (keystorePropertiesFile.exists()) {
+                          storeFile file(keystoreProperties.getProperty("storeFile"))
+                          storePassword keystoreProperties.getProperty("storePassword")
+                          keyAlias keystoreProperties.getProperty("keyAlias")
+                          keyPassword keystoreProperties.getProperty("keyPassword")
+                      }
+                  }
+              }
+              buildTypes {`
+            );
+          }
+
+          content = content.replace(
+            /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
+            `$1\n            signingConfig signingConfigs.release`
+          );
+
+          fs.writeFileSync(gradlePath, content, "utf8");
+          '
+
+      - name: Build Signed Release APK
         run: |
           cd android
           chmod +x gradlew || true
@@ -93,31 +139,35 @@ jobs:
             chmod +x gradlew || true
           fi
           if [ -x "./gradlew" ]; then
-            ./gradlew assembleDebug --no-daemon --stacktrace
+            ./gradlew assembleRelease --no-daemon --stacktrace
           else
-            gradle assembleDebug --no-daemon --stacktrace
+            gradle assembleRelease --no-daemon --stacktrace
           fi
           mkdir -p ../dist
-          cp app/build/outputs/apk/debug/app-debug.apk ../DAINIK-debug.apk
-          ls -lh ../DAINIK-debug.apk
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$APK_PATH"
+          cp "$APK_PATH" ../DAINIK-release.apk
+          ls -lh ../DAINIK-release.apk
 
-      - name: Print APK Signing SHA-1 for Firebase Google Login
+      - name: Print Release Signing SHA-1 & SHA-256
+        env:
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
-          if [ -f ~/.android/debug.keystore ]; then
-            SHA_INFO=$(keytool -list -v -keystore ~/.android/debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1:|SHA256:")
+          SHA_INFO=$(keytool -list -v -keystore android/app/dainik-release.jks -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_STORE_PASSWORD" -keypass "$RELEASE_KEY_PASSWORD" | grep -E "SHA1:|SHA256:")
+          echo "$SHA_INFO"
+          {
+            echo "### Android Release APK Signing Certificates (\`com.dainik.app\`)"
+            echo '```text'
             echo "$SHA_INFO"
-            {
-              echo "### Android APK Signing Certificates (\`com.dainik.app\`)"
-              echo '```text'
-              echo "$SHA_INFO"
-              echo '```'
-              echo "Add this SHA-1 to Firebase Console -> Project Settings -> Your apps -> Android App (com.dainik.app) for Google Sign-In."
-            } >> "$GITHUB_STEP_SUMMARY"
-          fi
+            echo '```'
+            echo "Add this release SHA-1 to Firebase Console -> Project Settings -> Your apps -> Android App (com.dainik.app) if using Google Sign-In."
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload DAINIK APK Artifact
+      - name: Upload DAINIK Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: DAINIK-debug-apk
-          path: DAINIK-debug.apk
+          name: DAINIK-release-apk
+          path: DAINIK-release.apk
           retention-days: 30
