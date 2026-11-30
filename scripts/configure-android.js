@@ -81,15 +81,26 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
   console.log('✓ MainActivity.java configured for SocialLogin plugin');
 }
 
-// 3. Configure mipmap icons
+// 3. Configure mipmap PNG icons (NEVER copy PNGs into mipmap-anydpi-v26 which holds adaptive XMLs!)
 const resDir = path.resolve('android/app/src/main/res');
 if (fs.existsSync(resDir)) {
-  const dirs = fs.readdirSync(resDir).filter((d) => d.startsWith('mipmap-'));
+  const anydpiDir = path.join(resDir, 'mipmap-anydpi-v26');
+  if (fs.existsSync(anydpiDir)) {
+    for (const stalePng of ['ic_launcher.png', 'ic_launcher_foreground.png', 'ic_launcher_round.png']) {
+      const p = path.join(anydpiDir, stalePng);
+      if (fs.existsSync(p)) {
+        fs.unlinkSync(p);
+      }
+    }
+  }
+
+  const densityMipmapDirs = ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi', 'mipmap-xxxhdpi'];
   const iconSrc = path.resolve('public/pwa-512x512.png');
   const roundSrc = path.resolve('public/pwa-maskable-512x512.png');
 
-  for (const d of dirs) {
+  for (const d of densityMipmapDirs) {
     const targetDir = path.join(resDir, d);
+    if (!fs.existsSync(targetDir)) continue;
     if (fs.existsSync(iconSrc)) {
       fs.copyFileSync(iconSrc, path.join(targetDir, 'ic_launcher.png'));
       fs.copyFileSync(iconSrc, path.join(targetDir, 'ic_launcher_foreground.png'));
@@ -98,13 +109,21 @@ if (fs.existsSync(resDir)) {
       fs.copyFileSync(roundSrc, path.join(targetDir, 'ic_launcher_round.png'));
     }
   }
-  console.log('✓ App icons updated across mipmap folders');
+  console.log('✓ App icons updated across density mipmap folders (adaptive XMLs preserved)');
 }
 
-// 4. Configure SocialLogin provider flags in gradle.properties
+// 4. Configure SocialLogin provider flags & JVM memory in gradle.properties
 const gradlePropsPath = path.resolve('android/gradle.properties');
 if (fs.existsSync(gradlePropsPath)) {
   let props = fs.readFileSync(gradlePropsPath, 'utf8');
+  if (/org\.gradle\.jvmargs=/.test(props)) {
+    props = props.replace(
+      /org\.gradle\.jvmargs=.*/,
+      'org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8'
+    );
+  } else {
+    props += '\norg.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8';
+  }
   const flags = [
     'socialLogin.google.include=true',
     'socialLogin.facebook.include=false',
@@ -112,13 +131,16 @@ if (fs.existsSync(gradlePropsPath)) {
     'socialLogin.twitter.include=false',
   ];
   for (const f of flags) {
-    const key = f.split('=')[0];
-    if (!props.includes(key)) {
-      props += `\n${f}`;
+    const [key, val] = f.split('=');
+    const keyRegex = new RegExp(`^${key.replace(/\./g, '\\.')}=.*$`, 'm');
+    if (keyRegex.test(props)) {
+      props = props.replace(keyRegex, `${key}=${val}`);
+    } else {
+      props += `\n${key}=${val}`;
     }
   }
   fs.writeFileSync(gradlePropsPath, props, 'utf8');
-  console.log('✓ SocialLogin provider settings configured in gradle.properties');
+  console.log('✓ SocialLogin provider settings & Gradle heap configured in gradle.properties');
 }
 
 // 5. Safely set compileOptions inside the `android { ... }` block in android/app/build.gradle
@@ -161,7 +183,7 @@ if (fs.existsSync(appGradlePath)) {
   console.log('✓ Java 21 compileOptions placed inside android block in android/app/build.gradle');
 }
 
-// 6. Update Android Gradle Plugin (AGP) to 8.9.1 in android/build.gradle
+// 6. Update AGP to 8.9.1 & enforce Java 21 across all submodules safely via plugins.withId in android/build.gradle
 const rootGradlePath = path.resolve('android/build.gradle');
 if (fs.existsSync(rootGradlePath)) {
   let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
@@ -177,11 +199,66 @@ if (fs.existsSync(rootGradlePath)) {
     /(id\s+['"]com\.android\.library['"]\s+version\s+['"])[0-9.]+(['"])/g,
     '$18.9.1$2'
   );
+
+  // Replace any older afterEvaluate subprojects block or append safe plugins.withId configuration
+  rootGradle = rootGradle.replace(/subprojects\s*\{[\s\S]*?\n\}\s*\n?/g, '');
+
+  const subprojectsBlock = `subprojects {
+    plugins.withId('com.android.library') {
+        android {
+            if (namespace == null) {
+                namespace project.group.toString()
+            }
+            compileOptions {
+                sourceCompatibility JavaVersion.VERSION_21
+                targetCompatibility JavaVersion.VERSION_21
+            }
+        }
+    }
+    plugins.withId('com.android.application') {
+        android {
+            compileOptions {
+                sourceCompatibility JavaVersion.VERSION_21
+                targetCompatibility JavaVersion.VERSION_21
+            }
+        }
+    }
+    plugins.withId('kotlin-android') {
+        tasks.configureEach { task ->
+            if (task.class.name.contains('KotlinCompile')) {
+                task.kotlinOptions {
+                    jvmTarget = '21'
+                }
+            }
+        }
+    }
+}
+`;
+
+  if (!rootGradle.includes('plugins.withId(\'com.android.library\')')) {
+    rootGradle = rootGradle.replace(
+      /task clean\(type: Delete\)/,
+      `${subprojectsBlock}\ntask clean(type: Delete)`
+    );
+  }
+
   fs.writeFileSync(rootGradlePath, rootGradle, 'utf8');
-  console.log('✓ Android Gradle Plugin updated to 8.9.1 in android/build.gradle');
+  console.log('✓ AGP 8.9.1 & safe Java 21 subproject configuration applied in android/build.gradle');
 }
 
-// 7. Update compileSdkVersion and targetSdkVersion to 36 in android/variables.gradle & android/app/build.gradle
+// 7. Ensure Gradle wrapper >= 8.11.1 (required by AGP 8.9.1)
+const wrapperPropsPath = path.resolve('android/gradle/wrapper/gradle-wrapper.properties');
+if (fs.existsSync(wrapperPropsPath)) {
+  let wrapperProps = fs.readFileSync(wrapperPropsPath, 'utf8');
+  wrapperProps = wrapperProps.replace(
+    /gradle-[0-9.]+-(?:all|bin)\.zip/,
+    'gradle-8.11.1-all.zip'
+  );
+  fs.writeFileSync(wrapperPropsPath, wrapperProps, 'utf8');
+  console.log('✓ Gradle wrapper verified at 8.11.1 for AGP 8.9.1');
+}
+
+// 8. Update compileSdkVersion and targetSdkVersion to 36 in android/variables.gradle & android/app/build.gradle
 const variablesGradlePath = path.resolve('android/variables.gradle');
 if (fs.existsSync(variablesGradlePath)) {
   let varsGradle = fs.readFileSync(variablesGradlePath, 'utf8');
@@ -196,5 +273,5 @@ if (fs.existsSync(appGradlePath)) {
   updatedAppGradle = updatedAppGradle.replace(/compileSdk\s*=?\s*\d+/g, 'compileSdk 36');
   updatedAppGradle = updatedAppGradle.replace(/targetSdk\s*=?\s*\d+/g, 'targetSdk 36');
   fs.writeFileSync(appGradlePath, updatedAppGradle, 'utf8');
-  console.log('✓ compileSdk & targetSdk set to 36 in android/app/build.gradle');
+  console.log('✓ compileSdk & targetSdk checked in android/app/build.gradle');
 }

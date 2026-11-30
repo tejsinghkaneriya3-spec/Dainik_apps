@@ -28,7 +28,7 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Configure Preinstalled Android SDK & Install Platforms
+      - name: Configure Preinstalled Android SDK & Install Platforms (API 35 & 36)
         run: |
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
@@ -38,15 +38,15 @@ jobs:
           printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
           printf "859f310322f478de047e85218a11e31335360a9c\n" > "$SDK_DIR/licenses/google-gdk-license"
           printf "e9acab5b5fbb560a72c1145abcb9303349523f25\n" > "$SDK_DIR/licenses/mips-android-sysimage-license"
-          
-          # Install required Android platforms and build tools so Gradle never fails
-          for tool in "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/cmdline-tools/*/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"; do
-            if [ -x "$tool" ]; then
-              yes 2>/dev/null | "$tool" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
-              yes 2>/dev/null | "$tool" --sdk_root="$SDK_DIR" "platforms;android-34" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0" "platform-tools" > /dev/null 2>&1 || true
-              break
-            fi
-          done
+
+          SDKMANAGER=$(find "$SDK_DIR" -name sdkmanager -type f 2>/dev/null | head -n 1 || true)
+          if [ -n "$SDKMANAGER" ]; then
+            chmod +x "$SDKMANAGER" || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" --licenses || true
+            yes | "$SDKMANAGER" --sdk_root="$SDK_DIR" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "platform-tools"
+          else
+            echo "Warning: sdkmanager not found under $SDK_DIR"
+          fi
 
       - name: Cache Android Debug Keystore
         uses: actions/cache@v4
@@ -73,14 +73,13 @@ jobs:
           VITE_ADMOB_REWARDED_ID: ${{ secrets.VITE_ADMOB_REWARDED_ID }}
         run: npm run build
 
-      - name: Install Capacitor & Generate Android Project
+      - name: Generate & Sync Capacitor Android Project
         run: |
-          npm install --no-save @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 --legacy-peer-deps
           rm -rf android
           npx cap add android
           npx cap sync android
 
-      - name: Configure Android Permissions, AdMob, SocialLogin & App Icons
+      - name: Configure Android Permissions, AdMob, SocialLogin, AGP 8.9.1 & App Icons
         env:
           VITE_ADMOB_APP_ID: ${{ secrets.VITE_ADMOB_APP_ID }}
         run: node scripts/configure-android.js
