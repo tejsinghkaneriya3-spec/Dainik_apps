@@ -134,7 +134,6 @@ if (fs.existsSync(appGradlePath)) {
   if (/compileOptions\s*\{[\s\S]*?\}/.test(appGradle)) {
     appGradle = appGradle.replace(/compileOptions\s*\{[\s\S]*?\}/, compileOptionsBlock);
   } else {
-    // Find `android {` and insert `compileOptions` right inside its closing brace
     const androidStart = appGradle.search(/\bandroid\s*\{/);
     if (androidStart !== -1) {
       let depth = 0;
@@ -160,4 +159,42 @@ if (fs.existsSync(appGradlePath)) {
 
   fs.writeFileSync(appGradlePath, appGradle, 'utf8');
   console.log('✓ Java 21 compileOptions placed inside android block in android/app/build.gradle');
+}
+
+// 6. Update Android Gradle Plugin (AGP) to 8.9.1 in android/build.gradle
+const rootGradlePath = path.resolve('android/build.gradle');
+if (fs.existsSync(rootGradlePath)) {
+  let rootGradle = fs.readFileSync(rootGradlePath, 'utf8');
+  rootGradle = rootGradle.replace(
+    /com\.android\.tools\.build:gradle:[0-9.]+/g,
+    'com.android.tools.build:gradle:8.9.1'
+  );
+  rootGradle = rootGradle.replace(
+    /(id\s+['"]com\.android\.application['"]\s+version\s+['"])[0-9.]+(['"])/g,
+    '$18.9.1$2'
+  );
+  rootGradle = rootGradle.replace(
+    /(id\s+['"]com\.android\.library['"]\s+version\s+['"])[0-9.]+(['"])/g,
+    '$18.9.1$2'
+  );
+  fs.writeFileSync(rootGradlePath, rootGradle, 'utf8');
+  console.log('✓ Android Gradle Plugin updated to 8.9.1 in android/build.gradle');
+}
+
+// 7. Update compileSdkVersion and targetSdkVersion to 36 in android/variables.gradle & android/app/build.gradle
+const variablesGradlePath = path.resolve('android/variables.gradle');
+if (fs.existsSync(variablesGradlePath)) {
+  let varsGradle = fs.readFileSync(variablesGradlePath, 'utf8');
+  varsGradle = varsGradle.replace(/compileSdkVersion\s*=\s*\d+/g, 'compileSdkVersion = 36');
+  varsGradle = varsGradle.replace(/targetSdkVersion\s*=\s*\d+/g, 'targetSdkVersion = 36');
+  fs.writeFileSync(variablesGradlePath, varsGradle, 'utf8');
+  console.log('✓ compileSdkVersion & targetSdkVersion set to 36 in android/variables.gradle');
+}
+
+if (fs.existsSync(appGradlePath)) {
+  let updatedAppGradle = fs.readFileSync(appGradlePath, 'utf8');
+  updatedAppGradle = updatedAppGradle.replace(/compileSdk\s*=?\s*\d+/g, 'compileSdk 36');
+  updatedAppGradle = updatedAppGradle.replace(/targetSdk\s*=?\s*\d+/g, 'targetSdk 36');
+  fs.writeFileSync(appGradlePath, updatedAppGradle, 'utf8');
+  console.log('✓ compileSdk & targetSdk set to 36 in android/app/build.gradle');
 }
