@@ -34,11 +34,12 @@ jobs:
           echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           mkdir -p "$SDK_DIR/licenses"
-          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n8933bad161af6b78b1a82649512f0ae1024dd8aac\n" > "$SDK_DIR/licenses/android-sdk-license"
+          printf "24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n8933bad161af6b78b1a82649512f0ae1024dd8aac\n84831b9409646a918e30573bab4c9c91346d8abd\n5046671cfc006c1a0c09f2848f3e0f4690022a1e\n" > "$SDK_DIR/licenses/android-sdk-license"
           printf "84831b9409646a918e30573bab4c9c91346d8abd\n" > "$SDK_DIR/licenses/android-sdk-preview-license"
-          printf "859f310322f478de047e85218a11e31335360a9c\n" > "$SDK_DIR/licenses/android-sdk-arm-dbt-license"
-          printf "601085b94cd77f6b54ee86482f80c0c600140308\n" > "$SDK_DIR/licenses/google-gdk-license"
+          printf "859f310322f478de047e85218a11e31335360a9c\n" > "$SDK_DIR/licenses/google-gdk-license"
           printf "e9acab5b5fbb560a72c1145abcb9303349523f25\n" > "$SDK_DIR/licenses/mips-android-sysimage-license"
+          sudo apt-get update || true
+          sudo apt-get install -y gradle || true
           for tool in "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" "$SDK_DIR/cmdline-tools/*/bin/sdkmanager" "$SDK_DIR/tools/bin/sdkmanager"; do
             if [ -x "$tool" ]; then
               yes 2>/dev/null | "$tool" --sdk_root="$SDK_DIR" --licenses > /dev/null 2>&1 || true
@@ -50,7 +51,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.android/debug.keystore
-          key: dainik-debug-keystore-v1
+          key: dainik-debug-keystore-v2
 
       - name: Ensure Android Debug Keystore
         run: |
@@ -74,8 +75,8 @@ jobs:
       - name: Install Capacitor & Generate Android Project
         run: |
           npm install --no-save @capacitor/cli@^7.0.0 @capacitor/android@^7.0.0 --legacy-peer-deps
-          if [ ! -f "android/gradlew" ]; then
-            echo "Regenerating Android project with full gradlew wrapper..."
+          if [ ! -d "android" ] || [ ! -f "android/build.gradle" ]; then
+            echo "Generating fresh Android project..."
             rm -rf android
             npx cap add android
           fi
@@ -89,16 +90,17 @@ jobs:
       - name: Build Debug APK
         run: |
           cd android
-          if [ ! -f "gradlew" ]; then
-            echo "gradlew missing, generating wrapper via gradle..."
-            gradle wrapper --gradle-version 8.11.1 || true
-          fi
           chmod +x gradlew || true
+          if [ ! -f "gradlew" ]; then
+            gradle wrapper --gradle-version 8.11.1 || true
+            chmod +x gradlew || true
+          fi
           if [ -x "./gradlew" ]; then
             ./gradlew assembleDebug --no-daemon --stacktrace
           else
             gradle assembleDebug --no-daemon --stacktrace
           fi
+          mkdir -p ../dist
           cp app/build/outputs/apk/debug/app-debug.apk ../DAINIK-debug.apk
           ls -lh ../DAINIK-debug.apk
 
