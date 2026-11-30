@@ -121,21 +121,43 @@ if (fs.existsSync(gradlePropsPath)) {
   console.log('✓ SocialLogin provider settings configured in gradle.properties');
 }
 
-// 5. Ensure Java 21 compatibility in android/app/build.gradle and AGP in android/build.gradle
+// 5. Safely set compileOptions inside the `android { ... }` block in android/app/build.gradle
 const appGradlePath = path.resolve('android/app/build.gradle');
 if (fs.existsSync(appGradlePath)) {
   let appGradle = fs.readFileSync(appGradlePath, 'utf8');
-  if (!appGradle.includes('JavaVersion.VERSION_21')) {
-    appGradle = appGradle.replace(
-      /buildTypes\s*\{[\s\S]*?\}/,
-      `$&
-    compileOptions {
+
+  const compileOptionsBlock = `    compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
         targetCompatibility JavaVersion.VERSION_21
-    }`
-    );
-    fs.writeFileSync(appGradlePath, appGradle, 'utf8');
-    console.log('✓ Java 21 compatibility configured in android/app/build.gradle');
-  }
-}
+    }`;
 
+  if (/compileOptions\s*\{[\s\S]*?\}/.test(appGradle)) {
+    appGradle = appGradle.replace(/compileOptions\s*\{[\s\S]*?\}/, compileOptionsBlock);
+  } else {
+    // Find `android {` and insert `compileOptions` right inside its closing brace
+    const androidStart = appGradle.search(/\bandroid\s*\{/);
+    if (androidStart !== -1) {
+      let depth = 0;
+      let endIndex = -1;
+      for (let i = androidStart; i < appGradle.length; i++) {
+        if (appGradle[i] === '{') depth++;
+        else if (appGradle[i] === '}') {
+          depth--;
+          if (depth === 0) {
+            endIndex = i;
+            break;
+          }
+        }
+      }
+      if (endIndex !== -1) {
+        appGradle =
+          appGradle.slice(0, endIndex) +
+          `\n${compileOptionsBlock}\n` +
+          appGradle.slice(endIndex);
+      }
+    }
+  }
+
+  fs.writeFileSync(appGradlePath, appGradle, 'utf8');
+  console.log('✓ Java 21 compileOptions placed inside android block in android/app/build.gradle');
+}
