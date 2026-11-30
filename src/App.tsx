@@ -10,6 +10,8 @@ import { ProductivityScreen } from './screens/ProductivityScreen';
 import { ToolsScreen } from './screens/ToolsScreen';
 import { FinanceScreen } from './screens/FinanceScreen';
 import { ProfileScreen } from './screens/ProfileScreen';
+import { PrivacyPolicyScreen } from './screens/PrivacyPolicyScreen';
+import { AdminDashboard } from './components/AdminDashboard';
 import { db } from './storage/db';
 import { AdMobBridge } from './config/admob';
 import { auth, isAdminUser, testConnection } from './firebase';
@@ -45,6 +47,7 @@ export default function App() {
   const [productivitySub, setProductivitySub] = useState<ProductivitySubTab>('notes');
   const [toolsSub, setToolsSub] = useState<ToolsSubTab>('calculator');
   const [financeSub, setFinanceSub] = useState<FinanceSubTab>('expenses');
+  const [privacySub, setPrivacySub] = useState<'privacy' | 'terms' | 'deletion'>('privacy');
 
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isOnline, setIsOnline] = useState(navigator.onLine);
@@ -281,10 +284,18 @@ export default function App() {
   };
 
   const handleNavigate = (tab: TabType, sub?: string) => {
+    if (tab === 'admin' && !isAdminUser(currentUser)) {
+      setCurrentTab('profile');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     setCurrentTab(tab);
     if (tab === 'productivity' && sub) setProductivitySub(sub as ProductivitySubTab);
     if (tab === 'tools' && sub) setToolsSub(sub as ToolsSubTab);
     if (tab === 'finance' && sub) setFinanceSub(sub as FinanceSubTab);
+    if (tab === 'privacy') {
+      setPrivacySub((sub as 'privacy' | 'terms' | 'deletion') || 'privacy');
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -461,6 +472,37 @@ export default function App() {
               isAdmin={isAdmin}
               redirectAuthError={redirectAuthError}
               onLockApp={() => setIsAppLocked(true)}
+              onOpenPrivacyScreen={(sub) => handleNavigate('privacy', sub)}
+              onOpenAdminDashboard={() => handleNavigate('admin')}
+            />
+          )}
+          {currentTab === 'admin' && (
+            isAdmin ? (
+              <AdminDashboard
+                isAdmin={isAdmin}
+                authReady={authReady}
+                currentUser={currentUser}
+                settings={settings}
+                onBack={() => handleNavigate('profile')}
+              />
+            ) : (
+              <ProfileScreen
+                settings={settings}
+                onUpdateSettings={(s) => setSettings(s)}
+                currentUser={currentUser}
+                authReady={authReady}
+                isAdmin={isAdmin}
+                redirectAuthError={redirectAuthError}
+                onLockApp={() => setIsAppLocked(true)}
+                onOpenPrivacyScreen={(sub) => handleNavigate('privacy', sub)}
+              />
+            )
+          )}
+          {currentTab === 'privacy' && (
+            <PrivacyPolicyScreen
+              initialTab={privacySub}
+              currentUser={currentUser}
+              onBack={() => handleNavigate('profile')}
             />
           )}
         </main>

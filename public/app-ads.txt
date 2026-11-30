@@ -1,0 +1,4 @@
+# DAINIK Authorized Digital Sellers for Apps (app-ads.txt)
+# Replace pub-0000000000000000 with your real Google AdMob Publisher ID from https://admob.google.com
+# Example:
+# google.com, pub-1234567890123456, DIRECT, f08c47fec0942fa0

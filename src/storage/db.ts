@@ -305,6 +305,7 @@ const initialSettings: AppSettings = {
   enableNotifications: true,
   widgetsOrder: ['tasks', 'expenses', 'notes', 'summary', 'productivity'],
   adMob: DEFAULT_ADMOB_CONFIG,
+  adMobPersonalized: true,
 };
 
 export const loadData = <T>(key: string, initial: T): T => {

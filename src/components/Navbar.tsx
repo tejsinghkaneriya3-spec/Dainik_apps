@@ -60,7 +60,8 @@ export const Navbar: React.FC<NavbarProps> = ({
               type="button"
               onClick={() => onTabChange(tab.id)}
               className={`whitespace-nowrap px-2 py-1 rounded-lg transition-colors ${
-                currentTab === tab.id
+                currentTab === tab.id ||
+                (tab.id === 'profile' && (currentTab === 'admin' || currentTab === 'privacy'))
                   ? 'text-white underline underline-offset-8 decoration-2 decoration-amber-400'
                   : 'hover:text-white'
               }`}
@@ -129,7 +130,9 @@ export const Navbar: React.FC<NavbarProps> = ({
         className="print:hidden md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-[#141928]/95 backdrop-blur-md border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-5 items-center px-1 shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
       >
         {tabs.map((tab) => {
-          const isActive = currentTab === tab.id;
+          const isActive =
+            currentTab === tab.id ||
+            (tab.id === 'profile' && (currentTab === 'admin' || currentTab === 'privacy'));
           return (
             <button
               key={tab.id}

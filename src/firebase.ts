@@ -12,6 +12,15 @@ export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
+export const createAdminGoogleProvider = (): GoogleAuthProvider => {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({
+    prompt: 'select_account',
+    login_hint: ADMIN_EMAIL,
+  });
+  return provider;
+};
+
 export const isAdminUser = (user: User | null | undefined): boolean => {
   if (!user || !user.email) return false;
   return user.email.toLowerCase() === ADMIN_EMAIL && user.emailVerified === true;

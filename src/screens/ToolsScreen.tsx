@@ -1688,8 +1688,8 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
         </>
       )}
 
-      {/* AdMob Placement 2: Tools Screen Banner (Never shown during Calculator use) */}
-      {subTab !== 'calculator' && (
+      {/* AdMob Placement 2: Tools Screen Banner (Never shown during Calculator or active QR Camera scan) */}
+      {subTab !== 'calculator' && subTab !== 'qr' && (
         <div className="print:hidden">
           <AdBanner slot="toolsBanner" slotName="Tools Screen Banner" />
         </div>

@@ -16,7 +16,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isAuthenticated() &&
-        request.auth.token.email == 'tejsinghkaneriya3@gmail.com' &&
+        request.auth.token.email.lower() == 'tejsinghkaneriya3@gmail.com' &&
         request.auth.token.email_verified == true;
     }
 
@@ -99,6 +99,32 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidFeedbackLog(data) {
+      return data.keys().hasAll([
+          'id', 'uid', 'userName', 'userEmail', 'category',
+          'rating', 'message', 'platform', 'appVersion',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'uid', 'userName', 'userEmail', 'category',
+          'rating', 'message', 'platform', 'appVersion',
+          'status', 'adminNote', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.uid) &&
+        isNonEmptyString(data.userName, 1, 120) &&
+        isValidEmail(data.userEmail) &&
+        data.category in ['bug', 'feature', 'praise', 'support'] &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        isNonEmptyString(data.message, 5, 1200) &&
+        data.platform in ['web', 'android', 'pwa'] &&
+        isNonEmptyString(data.appVersion, 1, 30) &&
+        data.status in ['new', 'reviewed', 'resolved'] &&
+        data.adminNote is string && data.adminNote.size() <= 500 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -127,7 +153,7 @@ service cloud.firestore {
           'notesCount', 'tasksCount', 'expensesCount', 'khataCount', 'updatedAt'
         ]);
 
-      allow delete: if isAdmin();
+      allow delete: if isOwner(userId) || isAdmin();
     }
 
     match /appConfig/{configId} {
@@ -153,6 +179,35 @@ service cloud.firestore {
         ]);
 
       allow delete: if isAdmin();
+    }
+
+    match /feedbackLogs/{feedbackId} {
+      allow get: if isAdmin() || (isAuthenticated() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.uid == request.auth.uid);
+
+      allow create: if isValidId(feedbackId) &&
+        isAuthenticated() &&
+        request.auth.token.email_verified == true &&
+        isValidFeedbackLog(request.resource.data) &&
+        request.resource.data.id == feedbackId &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.status == 'new' &&
+        request.resource.data.adminNote == '' &&
+        request.resource.data.createdAt == request.time &&
+        request.resource.data.updatedAt == request.time;
+
+      allow update: if isValidId(feedbackId) &&
+        isAdmin() &&
+        isValidFeedbackLog(request.resource.data) &&
+        request.resource.data.id == resource.data.id &&
+        request.resource.data.uid == resource.data.uid &&
+        request.resource.data.createdAt == resource.data.createdAt &&
+        request.resource.data.updatedAt == request.time &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status', 'adminNote', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() || (isAuthenticated() && resource.data.uid == request.auth.uid);
     }
 
     match /test/{docId} {

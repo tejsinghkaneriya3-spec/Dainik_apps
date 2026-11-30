@@ -5,6 +5,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import dotenv from 'dotenv';
 import { GoogleGenAI } from '@google/genai';
+import { getDataDeletionHtml, getPrivacyPolicyHtml, getTermsHtml } from './src/legal/privacyHtml';
 
 dotenv.config();
 
@@ -213,6 +214,43 @@ async function startServer() {
         lastUpdated: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST (Cached Offline)'
       });
     }
+  });
+
+  // Google Play Store required public legal endpoints
+  app.get(['/privacy', '/privacy-policy'], (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(getPrivacyPolicyHtml());
+  });
+
+  app.get('/terms', (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(getTermsHtml());
+  });
+
+  app.get(['/data-deletion', '/delete-account'], (_req, res) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.send(getDataDeletionHtml());
+  });
+
+  // Google AdMob authorized seller verification (app-ads.txt)
+  app.get('/app-ads.txt', (_req, res) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    const rawPubId = (process.env.ADMOB_PUBLISHER_ID || '').trim();
+    const rawAppId = (process.env.VITE_ADMOB_APP_ID || '').trim();
+    const matchedPub =
+      rawPubId.match(/^pub-\d{16}$/)?.[0] ||
+      rawAppId.match(/^ca-app-(pub-\d{16})~\d{10}$/)?.[1] ||
+      null;
+
+    if (matchedPub && matchedPub !== 'pub-3940256099942544') {
+      res.send(`google.com, ${matchedPub}, DIRECT, f08c47fec0942fa0\n`);
+      return;
+    }
+
+    res.send(
+      '# DAINIK app-ads.txt\n' +
+        '# Set ADMOB_PUBLISHER_ID (e.g. pub-1234567890123456) or VITE_ADMOB_APP_ID in environment secrets to publish your verified AdMob line.\n'
+    );
   });
 
   const httpServer = http.createServer(app);

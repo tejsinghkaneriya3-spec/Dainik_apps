@@ -1,12 +1,13 @@
 import fs from 'fs';
 import path from 'path';
 
-// 1. Configure Android Manifest Permissions
+// 1. Configure Android Manifest Permissions & AdMob APPLICATION_ID
 const manifestPath = path.resolve('android/app/src/main/AndroidManifest.xml');
 if (fs.existsSync(manifestPath)) {
   let xml = fs.readFileSync(manifestPath, 'utf8');
   const perms = [
     'android.permission.INTERNET',
+    'com.google.android.gms.permission.AD_ID',
     'android.permission.RECORD_AUDIO',
     'android.permission.CAMERA',
     'android.permission.POST_NOTIFICATIONS',
@@ -17,8 +18,26 @@ if (fs.existsSync(manifestPath)) {
       xml = xml.replace('<application', `    <uses-permission android:name="${p}" />\n    <application`);
     }
   }
+
+  const rawEnvAppId = (process.env.VITE_ADMOB_APP_ID || '').trim();
+  const adMobAppId = /^ca-app-pub-\d{16}~\d{10}$/.test(rawEnvAppId)
+    ? rawEnvAppId
+    : 'ca-app-pub-3940256099942544~3347511713';
+
+  if (xml.includes('com.google.android.gms.ads.APPLICATION_ID')) {
+    xml = xml.replace(
+      /(android:name="com\.google\.android\.gms\.ads\.APPLICATION_ID"[\s\S]*?android:value=")[^"]*(")/,
+      `$1${adMobAppId}$2`
+    );
+  } else {
+    xml = xml.replace(
+      '</application>',
+      `        <meta-data\n            android:name="com.google.android.gms.ads.APPLICATION_ID"\n            android:value="${adMobAppId}" />\n    </application>`
+    );
+  }
+
   fs.writeFileSync(manifestPath, xml, 'utf8');
-  console.log('✓ Android Manifest permissions verified');
+  console.log(`✓ Android Manifest permissions & AdMob App ID (${adMobAppId}) verified`);
 }
 
 // 2. Configure MainActivity for @capgo/capacitor-social-login
@@ -80,4 +99,24 @@ if (fs.existsSync(resDir)) {
     }
   }
   console.log('✓ App icons updated across mipmap folders');
+}
+
+// 4. Configure SocialLogin provider flags in gradle.properties
+const gradlePropsPath = path.resolve('android/gradle.properties');
+if (fs.existsSync(gradlePropsPath)) {
+  let props = fs.readFileSync(gradlePropsPath, 'utf8');
+  const flags = [
+    'socialLogin.google.include=true',
+    'socialLogin.facebook.include=false',
+    'socialLogin.apple.include=false',
+    'socialLogin.twitter.include=false',
+  ];
+  for (const f of flags) {
+    const key = f.split('=')[0];
+    if (!props.includes(key)) {
+      props += `\n${f}`;
+    }
+  }
+  fs.writeFileSync(gradlePropsPath, props, 'utf8');
+  console.log('✓ SocialLogin provider settings configured in gradle.properties');
 }

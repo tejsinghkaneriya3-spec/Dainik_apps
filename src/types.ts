@@ -1,4 +1,4 @@
-export type TabType = 'home' | 'productivity' | 'tools' | 'finance' | 'profile';
+export type TabType = 'home' | 'productivity' | 'tools' | 'finance' | 'profile' | 'privacy' | 'admin';
 
 export type ProductivitySubTab = 'notes' | 'tasks' | 'habits' | 'reminders' | 'lists';
 export type ToolsSubTab = 'calculator' | 'qr' | 'pdf' | 'ai' | 'dailyinfo' | 'password' | 'bmi' | 'horoscope';
@@ -152,5 +152,6 @@ export interface AppSettings {
   enableNotifications: boolean;
   widgetsOrder: string[];
   adMob: AdMobSettings;
+  adMobPersonalized?: boolean;
 }
 

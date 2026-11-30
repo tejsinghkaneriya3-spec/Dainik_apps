@@ -1,6 +1,8 @@
-import { User } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
+import { deleteUser, User } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
@@ -27,6 +29,26 @@ export interface CloudUserRecord {
   tasksCount: number;
   expensesCount: number;
   khataCount: number;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export type FeedbackCategory = 'bug' | 'feature' | 'praise' | 'support';
+export type FeedbackStatus = 'new' | 'reviewed' | 'resolved';
+export type FeedbackPlatform = 'web' | 'android' | 'pwa';
+
+export interface FeedbackLogRecord {
+  id: string;
+  uid: string;
+  userName: string;
+  userEmail: string;
+  category: FeedbackCategory;
+  rating: number;
+  message: string;
+  platform: FeedbackPlatform;
+  appVersion: string;
+  status: FeedbackStatus;
+  adminNote: string;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }
@@ -215,4 +237,155 @@ export function subscribeAllUsersForAdmin(
       handleFirestoreError(error, OperationType.LIST, 'users');
     }
   );
+}
+
+export async function deleteCloudAccountAndData(user: User): Promise<void> {
+  try {
+    const userRef = doc(firestore, 'users', user.uid);
+    await deleteDoc(userRef);
+  } catch (err) {
+    console.warn('Failed to delete firestore record before auth deletion:', err);
+  }
+
+  try {
+    await deleteUser(user);
+  } catch (err: unknown) {
+    console.error('Firebase Auth deleteUser failed:', err);
+    throw err;
+  }
+}
+
+const detectClientPlatform = (): FeedbackPlatform => {
+  if (Capacitor.isNativePlatform()) return 'android';
+  if (
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(display-mode: standalone)').matches
+  ) {
+    return 'pwa';
+  }
+  return 'web';
+};
+
+export async function submitFeedbackToFirestore(
+  user: User,
+  input: {
+    category: FeedbackCategory;
+    rating: number;
+    message: string;
+  }
+): Promise<string> {
+  const cleanMessage = input.message.trim().slice(0, 1200);
+  if (cleanMessage.length < 5) {
+    throw new Error('कृपया कम से कम 5 अक्षरों का फ़ीडबैक लिखें।');
+  }
+
+  const email = ((user.email || '').trim() || 'user@dainik.app').slice(0, 180);
+  const userName = (
+    (user.displayName || '').trim() ||
+    email.split('@')[0] ||
+    'DAINIK User'
+  ).slice(0, 120);
+  const clampedRating = Math.min(5, Math.max(1, Math.round(Number(input.rating) || 5)));
+
+  const feedbackRef = doc(collection(firestore, 'feedbackLogs'));
+  const path = `feedbackLogs/${feedbackRef.id}`;
+
+  try {
+    await setDoc(feedbackRef, {
+      id: feedbackRef.id,
+      uid: user.uid,
+      userName,
+      userEmail: email,
+      category: input.category,
+      rating: clampedRating,
+      message: cleanMessage,
+      platform: detectClientPlatform(),
+      appVersion: '1.0.0',
+      status: 'new' as FeedbackStatus,
+      adminNote: '',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return feedbackRef.id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeFeedbackLogsForAdmin(
+  onUpdate: (logs: FeedbackLogRecord[]) => void,
+  onError: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(firestore, 'feedbackLogs'), orderBy('createdAt', 'desc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const records: FeedbackLogRecord[] = snapshot.docs.map((d) => {
+        const data = d.data();
+        const rawCategory = data.category;
+        const category: FeedbackCategory =
+          rawCategory === 'bug' ||
+          rawCategory === 'feature' ||
+          rawCategory === 'praise' ||
+          rawCategory === 'support'
+            ? rawCategory
+            : 'support';
+        const rawStatus = data.status;
+        const status: FeedbackStatus =
+          rawStatus === 'reviewed' || rawStatus === 'resolved' ? rawStatus : 'new';
+        const rawPlatform = data.platform;
+        const platform: FeedbackPlatform =
+          rawPlatform === 'android' || rawPlatform === 'pwa' ? rawPlatform : 'web';
+
+        return {
+          id: String(data.id || d.id),
+          uid: String(data.uid || ''),
+          userName: String(data.userName || 'DAINIK User'),
+          userEmail: String(data.userEmail || ''),
+          category,
+          rating: Number(data.rating || 5),
+          message: String(data.message || ''),
+          platform,
+          appVersion: String(data.appVersion || '1.0.0'),
+          status,
+          adminNote: String(data.adminNote || ''),
+          createdAt: data.createdAt ?? null,
+          updatedAt: data.updatedAt ?? null,
+        };
+      });
+      onUpdate(records);
+    },
+    (error) => {
+      onError(error);
+      handleFirestoreError(error, OperationType.LIST, 'feedbackLogs');
+    }
+  );
+}
+
+export async function updateFeedbackLogStatusForAdmin(
+  feedbackId: string,
+  status: FeedbackStatus,
+  adminNote: string
+): Promise<void> {
+  const path = `feedbackLogs/${feedbackId}`;
+  const cleanNote = (adminNote || '').trim().slice(0, 500);
+  try {
+    await updateDoc(doc(firestore, 'feedbackLogs', feedbackId), {
+      status,
+      adminNote: cleanNote,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteFeedbackLogForAdmin(feedbackId: string): Promise<void> {
+  const path = `feedbackLogs/${feedbackId}`;
+  try {
+    await deleteDoc(doc(firestore, 'feedbackLogs', feedbackId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
 }

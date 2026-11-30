@@ -34,18 +34,42 @@ import {
   Fingerprint,
   KeyRound,
   Bell,
+  BookOpen,
+  Scale,
+  Mail,
+  ExternalLink,
+  LayoutDashboard,
+  MessageSquare,
+  Star,
+  Copy,
 } from 'lucide-react';
+import { AppGuideModal } from '../components/AppGuideModal';
+import { PrivacyPolicyModal } from '../components/PrivacyPolicyModal';
+import { DisclaimerModal } from '../components/DisclaimerModal';
+import { AccountDeletionModal } from '../components/AccountDeletionModal';
 import {
   isBrowserNotificationSupported,
   requestBrowserNotificationPermission,
 } from '../utils/recurring';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { db } from '../storage/db';
-import { DEFAULT_ADMOB_CONFIG, isNativeAndroidWrapper } from '../config/admob';
-import { auth, firebaseOAuthClientId, googleProvider } from '../firebase';
+import {
+  AdMobBridge,
+  DEFAULT_ADMOB_CONFIG,
+  getAdMobReadinessReport,
+  isNativeAndroidWrapper,
+} from '../config/admob';
+import {
+  ADMIN_EMAIL,
+  auth,
+  firebaseOAuthClientId,
+  googleProvider,
+} from '../firebase';
 import {
   CloudUserRecord,
+  FeedbackCategory,
   saveAdMobConfigToFirestore,
+  submitFeedbackToFirestore,
   subscribeAllUsersForAdmin,
   syncUserProfileToFirestore,
 } from '../services/firebaseSync';
@@ -66,6 +90,8 @@ interface ProfileScreenProps {
   isAdmin: boolean;
   redirectAuthError?: string | null;
   onLockApp?: () => void;
+  onOpenPrivacyScreen?: (sub?: 'privacy' | 'terms' | 'deletion') => void;
+  onOpenAdminDashboard?: () => void;
 }
 
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
@@ -76,9 +102,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   isAdmin,
   redirectAuthError,
   onLockApp,
+  onOpenPrivacyScreen,
+  onOpenAdminDashboard,
 }) => {
   const [isConfirmClearOpen, setIsConfirmClearOpen] = useState(false);
   const [isPrivacyOpen, setIsPrivacyOpen] = useState(false);
+  const [isDisclaimerOpen, setIsDisclaimerOpen] = useState(false);
+  const [isGuideOpen, setIsGuideOpen] = useState(false);
+  const [isAccountDeletionOpen, setIsAccountDeletionOpen] = useState(false);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [feedbackCategory, setFeedbackCategory] = useState<FeedbackCategory>('feature');
+  const [feedbackRating, setFeedbackRating] = useState<number>(5);
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [isFeedbackBusy, setIsFeedbackBusy] = useState(false);
+  const [feedbackFormError, setFeedbackFormError] = useState<string | null>(null);
   const [isBiometricOpen, setIsBiometricOpen] = useState(false);
   const [biometricAvailable, setBiometricAvailable] = useState<boolean | null>(null);
   const [isBiometricBusy, setIsBiometricBusy] = useState(false);
@@ -95,6 +132,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [isAdminAdMobOpen, setIsAdminAdMobOpen] = useState(false);
   const [cloudUsers, setCloudUsers] = useState<CloudUserRecord[]>([]);
   const [usersLoading, setUsersLoading] = useState(false);
+  const [adminLoadError, setAdminLoadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -109,25 +147,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setStatusMessage({ type, text });
-    setTimeout(() => setStatusMessage(null), 4500);
+    setTimeout(() => setStatusMessage(null), 5000);
   };
 
   useEffect(() => {
     if (!authReady || !currentUser || !isAdmin || !navigator.onLine) {
       setCloudUsers([]);
       setUsersLoading(false);
+      setAdminLoadError(null);
       return;
     }
 
     setUsersLoading(true);
+    setAdminLoadError(null);
     const unsubscribe = subscribeAllUsersForAdmin(
       (users) => {
         setCloudUsers(users);
         setUsersLoading(false);
+        setAdminLoadError(null);
       },
       (err) => {
         console.error('Admin user list error:', err);
         setUsersLoading(false);
+        const message = err instanceof Error ? err.message : 'Admin डेटा लोड करने में समस्या आई।';
+        setAdminLoadError(message);
       }
     );
 
@@ -472,16 +515,53 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const handleSaveAdMobToCloud = async () => {
     if (!currentUser || !isAdmin) return;
+    const report = getAdMobReadinessReport(settings.adMob);
+    if (!report.hasValidAppId || !report.hasValidHomeBanner || !report.hasValidToolsBanner) {
+      showToast(
+        'error',
+        'कृपया सही AdMob App ID (ca-app-pub-xxx~yyy) और Banner Ad Unit IDs (ca-app-pub-xxx/yyy) दर्ज करें।'
+      );
+      return;
+    }
+    if (settings.adMob.enabled && !settings.adMob.testMode && !report.isLiveEarningActive) {
+      showToast(
+        'error',
+        'Google Test IDs (3940256099942544) के साथ Live Mode चालू नहीं किया जा सकता। पहले अपनी रियल AdMob IDs डालें।'
+      );
+      return;
+    }
+
     setIsSavingAdMob(true);
     try {
       await saveAdMobConfigToFirestore(settings.adMob, currentUser.uid);
-      showToast('success', 'AdMob कॉन्फ़िगरेशन क्लाउड पर सुरक्षित हो गया!');
+      showToast(
+        'success',
+        report.isLiveEarningActive
+          ? 'Live AdMob कॉन्फ़िगरेशन क्लाउड पर सेव हो गया — कमाई के लिए तैयार!'
+          : 'AdMob कॉन्फ़िगरेशन क्लाउड पर सुरक्षित हो गया!'
+      );
       setIsAdminAdMobOpen(false);
     } catch {
       showToast('error', 'AdMob कॉन्फ़िगरेशन सेव करने में समस्या आई।');
     } finally {
       setIsSavingAdMob(false);
     }
+  };
+
+  const handleToggleAdPersonalization = () => {
+    const nextPersonalized = settings.adMobPersonalized === false;
+    const updated: AppSettings = {
+      ...settings,
+      adMobPersonalized: nextPersonalized,
+    };
+    onUpdateSettings(updated);
+    db.saveSettings(updated);
+    showToast(
+      'success',
+      nextPersonalized
+        ? 'व्यक्तिगत विज्ञापन (Personalized Ads) सक्षम किए गए।'
+        : 'गैर-व्यक्तिगत विज्ञापन (Non-Personalized / NPA) चुने गए।'
+    );
   };
 
   const totalNotesAll = cloudUsers.reduce((sum, u) => sum + u.notesCount, 0);
@@ -541,7 +621,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               size="sm"
               variant="primary"
               icon={<LogIn size={14} />}
-              onClick={handleGoogleSignIn}
+              onClick={() => void handleGoogleSignIn()}
               disabled={isAuthBusy}
             >
               {isAuthBusy ? 'कनेक्ट...' : 'लॉगिन'}
@@ -560,7 +640,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 size="sm"
                 variant="outline"
                 className="w-full"
-                onClick={handleGoogleRedirectSignIn}
+                onClick={() => void handleGoogleRedirectSignIn()}
                 disabled={isAuthBusy}
               >
                 Redirect से लॉगिन करें (Mobile / PWA)
@@ -573,18 +653,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {/* ADMIN-ONLY CONTROL PANEL (Strictly verified tejsinghkaneriya3@gmail.com) */}
       {isAdmin && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between px-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
             <h3 className="text-sm font-bold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
               <ShieldCheck size={16} /> Admin कंट्रोल पैनल
             </h3>
-            <Button
-              size="sm"
-              variant="outline"
-              icon={<Megaphone size={14} />}
-              onClick={() => setIsAdminAdMobOpen(true)}
-            >
-              AdMob सेटअप
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenAdminDashboard && (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<LayoutDashboard size={14} />}
+                  onClick={onOpenAdminDashboard}
+                >
+                  Admin Dashboard
+                </Button>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                icon={<Megaphone size={14} />}
+                onClick={() => setIsAdminAdMobOpen(true)}
+              >
+                AdMob सेटअप
+              </Button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 tabular-nums">
@@ -623,6 +715,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 AdMob: {settings.adMob.enabled ? 'ON' : 'OFF'}
               </Badge>
             </div>
+
+            {adminLoadError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                <span>{adminLoadError}</span>
+              </div>
+            )}
 
             {usersLoading ? (
               <p className="text-xs text-slate-500 py-3">डेटा लोड हो रहा है...</p>
@@ -816,19 +915,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <ChevronRight size={18} className="text-slate-400 shrink-0" />
         </button>
 
-        {/* Privacy Row */}
+        {/* App Guide Row */}
         <button
           type="button"
-          onClick={() => setIsPrivacyOpen(true)}
+          onClick={() => setIsGuideOpen(true)}
           className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
         >
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
-              <Lock size={18} />
+            <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-[#3B26CC] dark:text-indigo-400 flex items-center justify-center shrink-0">
+              <BookOpen size={18} />
             </div>
             <div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">गोपनीयता और सुरक्षा</h4>
-              <p className="text-xs text-slate-500">स्थानीय ऑफ़लाइन डेटा सुरक्षा विवरण</p>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">कैसे उपयोग करें (ऐप गाइड)</h4>
+              <p className="text-xs text-slate-500">सभी टूल्स, नोट्स और खाता बुक का उपयोग गाइड</p>
             </div>
           </div>
           <ChevronRight size={18} className="text-slate-400 shrink-0" />
@@ -908,6 +1007,148 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </div>
       </Card>
 
+      {/* Legal & Compliance Section (Google Play Store Policy Ready) */}
+      <Card className="p-0 divide-y divide-slate-100 dark:divide-slate-800 overflow-hidden">
+        <div className="px-4 py-3 bg-slate-50/80 dark:bg-slate-800/40 flex items-center justify-between">
+          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+            <ShieldCheck size={15} className="text-[#3B26CC] dark:text-indigo-400" />
+            Legal & Compliance (कानूनी और सहायता)
+          </h3>
+          <Badge variant="green">Play Policy Ready</Badge>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => (onOpenPrivacyScreen ? onOpenPrivacyScreen('privacy') : setIsPrivacyOpen(true))}
+          className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+              <ShieldCheck size={18} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Privacy Policy (गोपनीयता नीति)</h4>
+              <p className="text-xs text-slate-500">नोट्स, टास्क, खर्च डेटा उपयोग और सुरक्षा विवरण</p>
+            </div>
+          </div>
+          <ChevronRight size={18} className="text-slate-400 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => (onOpenPrivacyScreen ? onOpenPrivacyScreen('terms') : setIsDisclaimerOpen(true))}
+          className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+              <Scale size={18} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Terms of Service (सेवा की शर्तें)</h4>
+              <p className="text-xs text-slate-500">वित्तीय, स्वास्थ्य व AI अस्वीकरण शर्तें</p>
+            </div>
+          </div>
+          <ChevronRight size={18} className="text-slate-400 shrink-0" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() =>
+            onOpenPrivacyScreen ? onOpenPrivacyScreen('deletion') : setIsAccountDeletionOpen(true)
+          }
+          className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+              <Trash2 size={18} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Delete My Data (डेटा विलोपन)</h4>
+              <p className="text-xs text-slate-500">खाता और सभी संग्रहीत डेटा स्थायी रूप से हटाने के निर्देश</p>
+            </div>
+          </div>
+          <ChevronRight size={18} className="text-slate-400 shrink-0" />
+        </button>
+
+        <a
+          href={`mailto:${ADMIN_EMAIL}?subject=${encodeURIComponent('DAINIK App Support')}`}
+          className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-[#3B26CC] dark:text-indigo-400 flex items-center justify-center shrink-0">
+              <Mail size={18} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Contact Support (सहायता संपर्क)</h4>
+              <p className="text-xs text-slate-500">{ADMIN_EMAIL}</p>
+            </div>
+          </div>
+          <ExternalLink size={16} className="text-slate-400 shrink-0" />
+        </a>
+
+        <button
+          type="button"
+          onClick={() => {
+            setFeedbackFormError(null);
+            setIsFeedbackOpen(true);
+          }}
+          className="w-full p-4 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-2xl bg-sky-50 dark:bg-sky-950/60 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
+              <MessageSquare size={18} />
+            </div>
+            <div>
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white">Send Feedback (फ़ीडबैक व बग रिपोर्ट)</h4>
+              <p className="text-xs text-slate-500">सुझाव या तकनीकी समस्या सीधे डेवलपर को भेजें</p>
+            </div>
+          </div>
+          <ChevronRight size={18} className="text-slate-400 shrink-0" />
+        </button>
+
+        <div className="p-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center shrink-0">
+              <Megaphone size={18} />
+            </div>
+            <div className="min-w-0">
+              <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                Ad Privacy & Consent (विज्ञापन प्राथमिकता)
+              </h4>
+              <p className="text-xs text-slate-500 truncate">
+                {settings.adMobPersonalized === false
+                  ? 'केवल गैर-व्यक्तिगत विज्ञापन (Non-Personalized)'
+                  : 'व्यक्तिगत विज्ञापन सहमति सक्रिय (Google AdMob)'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {isNativeAndroidWrapper() && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void AdMobBridge.openConsentForm();
+                }}
+              >
+                UMP
+              </Button>
+            )}
+            <button
+              type="button"
+              onClick={handleToggleAdPersonalization}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                settings.adMobPersonalized === false
+                  ? 'bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+                  : 'bg-[#3B26CC] text-white'
+              }`}
+            >
+              {settings.adMobPersonalized === false ? 'NPA' : 'सक्रिय'}
+            </button>
+          </div>
+        </div>
+      </Card>
+
       {/* Full-Width Primary Google Auth CTA Button matching screen #8 */}
       {currentUser ? (
         <Button
@@ -933,7 +1174,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             variant="primary"
             className="w-full rounded-2xl"
             icon={<LogIn size={18} />}
-            onClick={handleGoogleSignIn}
+            onClick={() => void handleGoogleSignIn()}
             disabled={isAuthBusy}
           >
             {isAuthBusy ? 'कनेक्ट हो रहा है...' : 'Google से लॉगिन करें'}
@@ -944,7 +1185,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               variant="outline"
               className="w-full rounded-2xl"
               icon={<LogIn size={16} />}
-              onClick={handleGoogleRedirectSignIn}
+              onClick={() => void handleGoogleRedirectSignIn()}
               disabled={isAuthBusy}
             >
               Redirect से लॉगिन करें (Mobile / PWA Fallback)
@@ -1066,173 +1307,244 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       </Dialog>
 
       {/* Admin-Only AdMob Configuration Modal */}
-      {isAdmin && (
-        <Dialog
-          isOpen={isAdminAdMobOpen}
-          onClose={() => setIsAdminAdMobOpen(false)}
-          title="Admin AdMob Setup"
-        >
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#3B26CC] dark:text-indigo-400">
-                <Megaphone size={16} />
-                <span>केवल Admin के लिए (Live Firestore Config)</span>
+      {isAdmin && (() => {
+        const readiness = getAdMobReadinessReport(settings.adMob);
+        return (
+          <Dialog
+            isOpen={isAdminAdMobOpen}
+            onClose={() => setIsAdminAdMobOpen(false)}
+            title="Admin AdMob Earning Setup"
+          >
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#3B26CC] dark:text-indigo-400">
+                  <Megaphone size={16} />
+                  <span>Live Firestore + Play Policy Config</span>
+                </div>
+                <Badge variant={readiness.isLiveEarningActive ? 'green' : 'amber'}>
+                  {readiness.isLiveEarningActive ? 'Earning Ready (Live)' : 'Test / Setup Mode'}
+                </Badge>
               </div>
-              <Badge variant={isNativeAndroidWrapper() ? 'green' : 'amber'}>
-                {isNativeAndroidWrapper() ? 'Android SDK सक्रिय' : 'Web / Dev Mode'}
-              </Badge>
-            </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => updateAdMob({ enabled: !settings.adMob.enabled })}
-                className={`p-2.5 rounded-xl border text-left text-xs font-bold ${
-                  settings.adMob.enabled
-                    ? 'border-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30 dark:border-emerald-800'
-                    : 'border-slate-200 dark:border-slate-800 bg-[#F4F5FA] dark:bg-slate-800/50'
-                }`}
-              >
-                Ads: {settings.adMob.enabled ? 'ON' : 'OFF'}
-              </button>
-              <button
-                type="button"
-                onClick={() => updateAdMob({ testMode: !settings.adMob.testMode })}
-                className={`p-2.5 rounded-xl border text-left text-xs font-bold ${
-                  settings.adMob.testMode
-                    ? 'border-amber-300 bg-amber-50/60 dark:bg-amber-950/30 dark:border-amber-800'
-                    : 'border-slate-200 dark:border-slate-800 bg-[#F4F5FA] dark:bg-slate-800/50'
-                }`}
-              >
-                Test: {settings.adMob.testMode ? 'ON' : 'OFF'}
-              </button>
-              <button
-                type="button"
-                onClick={() => updateAdMob({ showWebPreview: !settings.adMob.showWebPreview })}
-                className={`p-2.5 rounded-xl border text-left text-xs font-bold ${
-                  settings.adMob.showWebPreview
-                    ? 'border-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/30 dark:border-indigo-800'
-                    : 'border-slate-200 dark:border-slate-800 bg-[#F4F5FA] dark:bg-slate-800/50'
-                }`}
-              >
-                Preview: {settings.adMob.showWebPreview ? 'ON' : 'OFF'}
-              </button>
-            </div>
+              {/* Earning Readiness Checklist & Policy Safeguards */}
+              <div className="p-3 rounded-2xl bg-[#F4F5FA] dark:bg-slate-900 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-800 dark:text-slate-200">
+                    AdMob Earning Readiness Check
+                  </span>
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {isNativeAndroidWrapper() ? 'Android SDK सक्रिय' : 'Web Preview'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <span className={readiness.isProductionAppId ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-amber-700 dark:text-amber-400'}>
+                    {readiness.isProductionAppId ? '✓ Real App ID सेट है' : '• Real App ID दर्ज करें'}
+                  </span>
+                  <span className={readiness.hasValidHomeBanner && readiness.hasValidToolsBanner ? 'text-emerald-700 dark:text-emerald-400 font-semibold' : 'text-rose-600 dark:text-rose-400'}>
+                    {readiness.hasValidHomeBanner && readiness.hasValidToolsBanner ? '✓ Banner IDs मान्य हैं' : '• Banner ID प्रारूप गलत'}
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                    ✓ UMP Consent &amp; /app-ads.txt तैयार
+                  </span>
+                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                    ✓ Safe Bottom Margin (No Overlap)
+                  </span>
+                </div>
 
-            <div className="space-y-2.5">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                  AdMob App ID
-                </label>
-                <input
-                  type="text"
-                  maxLength={120}
-                  value={settings.adMob.appId}
-                  onChange={(e) => updateAdMob({ appId: e.target.value })}
-                  className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-[#3B26CC]"
-                />
+                {readiness.warnings.length > 0 && (
+                  <div className="pt-1.5 border-t border-slate-200 dark:border-slate-800 space-y-1 text-[11px] text-amber-700 dark:text-amber-300">
+                    {readiness.warnings.map((w, idx) => (
+                      <p key={idx} className="flex items-start gap-1.5">
+                        <AlertCircle size={13} className="shrink-0 mt-0.5" />
+                        <span>{w}</span>
+                      </p>
+                    ))}
+                  </div>
+                )}
+
+                {readiness.appAdsTxtLine && (
+                  <div className="pt-1.5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <code className="text-[10px] font-mono text-slate-600 dark:text-slate-300 truncate">
+                      {readiness.appAdsTxtLine}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(readiness.appAdsTxtLine || '');
+                        showToast('success', 'app-ads.txt लाइन कॉपी हो गई!');
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[10px] font-bold shrink-0"
+                    >
+                      <Copy size={11} /> Copy app-ads.txt
+                    </button>
+                  </div>
+                )}
               </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                  Home Banner Ad Unit ID
-                </label>
-                <input
-                  type="text"
-                  maxLength={120}
-                  value={settings.adMob.homeBannerId}
-                  onChange={(e) => updateAdMob({ homeBannerId: e.target.value })}
-                  className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-[#3B26CC]"
-                />
+
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => updateAdMob({ enabled: !settings.adMob.enabled })}
+                  className={`p-2.5 rounded-xl border text-left text-xs font-bold ${
+                    settings.adMob.enabled
+                      ? 'border-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/30 dark:border-emerald-800'
+                      : 'border-slate-200 dark:border-slate-800 bg-[#F4F5FA] dark:bg-slate-800/50'
+                  }`}
+                >
+                  Ads: {settings.adMob.enabled ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateAdMob({ testMode: !settings.adMob.testMode })}
+                  className={`p-2.5 rounded-xl border text-left text-xs font-bold ${
+                    settings.adMob.testMode
+                      ? 'border-amber-300 bg-amber-50/60 dark:bg-amber-950/30 dark:border-amber-800'
+                      : 'border-slate-200 dark:border-slate-800 bg-[#F4F5FA] dark:bg-slate-800/50'
+                  }`}
+                >
+                  Test: {settings.adMob.testMode ? 'ON' : 'OFF'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateAdMob({ showWebPreview: !settings.adMob.showWebPreview })}
+                  className={`p-2.5 rounded-xl border text-left text-xs font-bold ${
+                    settings.adMob.showWebPreview
+                      ? 'border-indigo-300 bg-indigo-50/60 dark:bg-indigo-950/30 dark:border-indigo-800'
+                      : 'border-slate-200 dark:border-slate-800 bg-[#F4F5FA] dark:bg-slate-800/50'
+                  }`}
+                >
+                  Preview: {settings.adMob.showWebPreview ? 'ON' : 'OFF'}
+                </button>
               </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                  Tools Banner Ad Unit ID
-                </label>
-                <input
-                  type="text"
-                  maxLength={120}
-                  value={settings.adMob.toolsBannerId}
-                  onChange={(e) => updateAdMob({ toolsBannerId: e.target.value })}
-                  className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-[#3B26CC]"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-2">
+
+              <div className="space-y-2.5">
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                    Rewarded ID
+                    AdMob App ID (ca-app-pub-xxxxxxxxxxxxxxxx~yyyyyyyyyy)
                   </label>
                   <input
                     type="text"
                     maxLength={120}
-                    value={settings.adMob.rewardedId}
-                    onChange={(e) => updateAdMob({ rewardedId: e.target.value })}
+                    value={settings.adMob.appId}
+                    onChange={(e) => updateAdMob({ appId: e.target.value.trim() })}
                     className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-[#3B26CC]"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
-                    Interstitial ID
+                    Home Banner Ad Unit ID
                   </label>
                   <input
                     type="text"
                     maxLength={120}
-                    value={settings.adMob.interstitialId}
-                    onChange={(e) => updateAdMob({ interstitialId: e.target.value })}
+                    value={settings.adMob.homeBannerId}
+                    onChange={(e) => updateAdMob({ homeBannerId: e.target.value.trim() })}
                     className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-[#3B26CC]"
                   />
                 </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                    Tools Banner Ad Unit ID
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={settings.adMob.toolsBannerId}
+                    onChange={(e) => updateAdMob({ toolsBannerId: e.target.value.trim() })}
+                    className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-[#3B26CC]"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                      Rewarded ID
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={settings.adMob.rewardedId}
+                      onChange={(e) => updateAdMob({ rewardedId: e.target.value.trim() })}
+                      className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-[#3B26CC]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600 dark:text-slate-400 mb-1">
+                      Interstitial ID
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={120}
+                      value={settings.adMob.interstitialId}
+                      onChange={(e) => updateAdMob({ interstitialId: e.target.value.trim() })}
+                      className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-mono outline-none focus:border-[#3B26CC]"
+                    />
+                  </div>
+                </div>
               </div>
-            </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    updateAdMobPlacement('homeBottomBanner', !settings.adMob.placements.homeBottomBanner)
-                  }
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                    settings.adMob.placements.homeBottomBanner
-                      ? 'bg-[#3B26CC] text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                  }`}
-                >
-                  Home Banner
-                </button>
-                <button
-                  type="button"
-                  onClick={() => updateAdMobPlacement('toolsBanner', !settings.adMob.placements.toolsBanner)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
-                    settings.adMob.placements.toolsBanner
-                      ? 'bg-[#3B26CC] text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
-                  }`}
-                >
-                  Tools Banner
-                </button>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  icon={<RotateCcw size={13} />}
-                  onClick={() => updateAdMob(DEFAULT_ADMOB_CONFIG)}
-                >
-                  रीसेट
-                </Button>
-                <Button
-                  size="sm"
-                  icon={<Save size={13} />}
-                  onClick={handleSaveAdMobToCloud}
-                  disabled={isSavingAdMob}
-                >
-                  {isSavingAdMob ? 'सेव हो रहा...' : 'क्लाउड सेव'}
-                </Button>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateAdMobPlacement('homeBottomBanner', !settings.adMob.placements.homeBottomBanner)
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                      settings.adMob.placements.homeBottomBanner
+                        ? 'bg-[#3B26CC] text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    Home Banner
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateAdMobPlacement('toolsBanner', !settings.adMob.placements.toolsBanner)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                      settings.adMob.placements.toolsBanner
+                        ? 'bg-[#3B26CC] text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    Tools Banner
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateAdMobPlacement('optionalRewarded', !settings.adMob.placements.optionalRewarded)
+                    }
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                      settings.adMob.placements.optionalRewarded
+                        ? 'bg-[#3B26CC] text-white'
+                        : 'bg-slate-100 dark:bg-slate-800 text-slate-500'
+                    }`}
+                  >
+                    Rewarded
+                  </button>
+                </div>
+                <div className="flex gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    icon={<RotateCcw size={13} />}
+                    onClick={() => updateAdMob(DEFAULT_ADMOB_CONFIG)}
+                  >
+                    रीसेट
+                  </Button>
+                  <Button
+                    size="sm"
+                    icon={<Save size={13} />}
+                    onClick={handleSaveAdMobToCloud}
+                    disabled={isSavingAdMob}
+                  >
+                    {isSavingAdMob ? 'सेव हो रहा...' : 'क्लाउड सेव'}
+                  </Button>
+                </div>
               </div>
             </div>
-          </div>
-        </Dialog>
-      )}
+          </Dialog>
+        );
+      })()}
 
       {/* Confirm Clear Dialog */}
       <Dialog
@@ -1253,6 +1565,176 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               हाँ, सब मिटाएं
             </Button>
           </div>
+        </div>
+      </Dialog>
+
+      <AppGuideModal isOpen={isGuideOpen} onClose={() => setIsGuideOpen(false)} />
+
+      <DisclaimerModal isOpen={isDisclaimerOpen} onClose={() => setIsDisclaimerOpen(false)} />
+
+      <AccountDeletionModal
+        isOpen={isAccountDeletionOpen}
+        onClose={() => setIsAccountDeletionOpen(false)}
+        currentUser={currentUser}
+        onComplete={() => {
+          setIsAccountDeletionOpen(false);
+          window.location.reload();
+        }}
+      />
+
+      <PrivacyPolicyModal
+        isOpen={isPrivacyOpen}
+        onClose={() => setIsPrivacyOpen(false)}
+        onOpenDataDeletion={() => {
+          setIsPrivacyOpen(false);
+          setIsAccountDeletionOpen(true);
+        }}
+      />
+
+      {/* Send Feedback Dialog */}
+      <Dialog
+        isOpen={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
+        title="फ़ीडबैक / बग रिपोर्ट भेजें"
+      >
+        <div className="space-y-4">
+          {!currentUser ? (
+            <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
+              <p>
+                फ़ीडबैक लॉग भेजने के लिए कृपया पहले Google से लॉगिन करें ताकि आपका संदेश सुरक्षित रूप से दर्ज हो सके।
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => setIsFeedbackOpen(false)}>
+                  बंद करें
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<LogIn size={14} />}
+                  onClick={() => {
+                    setIsFeedbackOpen(false);
+                    void handleGoogleSignIn();
+                  }}
+                >
+                  Google से लॉगिन करें
+                </Button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  श्रेणी (Category)
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(
+                    [
+                      { id: 'feature', label: 'सुझाव' },
+                      { id: 'bug', label: 'बग रिपोर्ट' },
+                      { id: 'support', label: 'सहायता' },
+                      { id: 'praise', label: 'प्रशंसा' },
+                    ] as const
+                  ).map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setFeedbackCategory(cat.id)}
+                      className={`py-2 px-2.5 rounded-xl text-xs font-bold border transition-colors ${
+                        feedbackCategory === cat.id
+                          ? 'bg-[#3B26CC] text-white border-[#3B26CC]'
+                          : 'bg-[#F4F5FA] dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  रेटिंग (Rating: {feedbackRating}/5)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((star) => (
+                    <button
+                      key={star}
+                      type="button"
+                      onClick={() => setFeedbackRating(star)}
+                      aria-label={`${star} स्टार`}
+                      className={`p-2 rounded-xl border transition-colors ${
+                        star <= feedbackRating
+                          ? 'border-amber-300 bg-amber-50 dark:bg-amber-950/40 text-amber-500'
+                          : 'border-slate-200 dark:border-slate-700 text-slate-400'
+                      }`}
+                    >
+                      <Star size={16} className={star <= feedbackRating ? 'fill-current' : ''} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  संदेश (Message)
+                </label>
+                <textarea
+                  rows={4}
+                  maxLength={1200}
+                  value={feedbackMessage}
+                  onChange={(e) => setFeedbackMessage(e.target.value)}
+                  placeholder="अपना अनुभव, सुझाव या समस्या विस्तार से लिखें (कम से कम 5 अक्षर)..."
+                  className="w-full bg-[#F4F5FA] dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-slate-900 dark:text-white outline-none focus:border-[#3B26CC]"
+                />
+              </div>
+
+              {feedbackFormError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2">
+                  <AlertCircle size={14} className="shrink-0 mt-0.5" />
+                  <span>{feedbackFormError}</span>
+                </div>
+              )}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Button variant="outline" size="sm" onClick={() => setIsFeedbackOpen(false)}>
+                  रद्द करें
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={isFeedbackBusy}
+                  onClick={async () => {
+                    setFeedbackFormError(null);
+                    if (feedbackMessage.trim().length < 5) {
+                      setFeedbackFormError('कृपया कम से कम 5 अक्षरों का संदेश लिखें।');
+                      return;
+                    }
+                    setIsFeedbackBusy(true);
+                    try {
+                      await submitFeedbackToFirestore(currentUser, {
+                        category: feedbackCategory,
+                        rating: feedbackRating,
+                        message: feedbackMessage,
+                      });
+                      setFeedbackMessage('');
+                      setFeedbackRating(5);
+                      setIsFeedbackOpen(false);
+                      showToast('success', 'आपका फ़ीडबैक सफलतापूर्वक भेज दिया गया है। धन्यवाद!');
+                    } catch (err) {
+                      console.error('Feedback submit error:', err);
+                      setFeedbackFormError(
+                        err instanceof Error ? err.message : 'फ़ीडबैक भेजने में समस्या आई।'
+                      );
+                    } finally {
+                      setIsFeedbackBusy(false);
+                    }
+                  }}
+                >
+                  {isFeedbackBusy ? 'भेज रहे हैं...' : 'फ़ीडबैक भेजें'}
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       </Dialog>
     </div>

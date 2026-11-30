@@ -57,4 +57,21 @@ export const FIRESTORE_RULES_TEST_CASES = [
     expectedUpdate: 'DENY',
     expectedDelete: 'DENY',
   },
+  {
+    name: 'Verified user can submit new feedback log for own uid only',
+    collection: '/feedbackLogs/fb_1',
+    auth: { uid: 'user_1', email: 'other@example.com', email_verified: true },
+    payload: { uid: 'user_1', status: 'new', adminNote: '', rating: 5 },
+    expectedCreate: 'ALLOW',
+    expectedUpdate: 'DENY',
+    expectedListAll: 'DENY',
+  },
+  {
+    name: 'Verified admin can list and triage all feedbackLogs',
+    collection: '/feedbackLogs/fb_1',
+    auth: { uid: 'admin_1', email: 'tejsinghkaneriya3@gmail.com', email_verified: true },
+    expectedListAll: 'ALLOW',
+    expectedUpdate: 'ALLOW',
+    expectedDelete: 'ALLOW',
+  },
 ];

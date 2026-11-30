@@ -197,25 +197,27 @@ export const AdBanner: React.FC<AdBannerProps> = ({
   slotName = 'AdMob Banner',
   adMobConfig,
 }) => {
-  const config = adMobConfig ?? db.getSettings().adMob;
+  const savedSettings = db.getSettings();
+  const config = adMobConfig ?? savedSettings.adMob;
+  const npa = savedSettings.adMobPersonalized === false;
   const isSlotEnabled = config.placements[slot];
   const adUnitId = slot === 'homeBottomBanner' ? config.homeBannerId : config.toolsBannerId;
   const isNative = isNativeAndroidWrapper();
 
   useEffect(() => {
     if (isNative && config.enabled && isSlotEnabled) {
-      AdMobBridge.showBanner(adUnitId, config, slot === 'homeBottomBanner' ? 'BOTTOM' : 'TOP');
+      AdMobBridge.showBanner(adUnitId, config, npa);
       return () => {
         AdMobBridge.hideBanner();
       };
     }
-  }, [isNative, config, isSlotEnabled, adUnitId, slot]);
+  }, [isNative, config, isSlotEnabled, adUnitId, npa]);
 
   if (!isSlotEnabled) return null;
   if (isNative && config.enabled) {
-    return <div className="h-14 my-2" aria-label={slotName} />;
+    return <div className="h-16 my-2" aria-label={slotName} />;
   }
-  if (!config.enabled && !config.showWebPreview) {
+  if (!config.showWebPreview) {
     return null;
   }
 
@@ -223,7 +225,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
     <div className="bg-slate-100/90 dark:bg-slate-900 border border-dashed border-indigo-200 dark:border-indigo-800/70 rounded-2xl px-4 py-3 my-4 flex items-center justify-between text-xs">
       <div className="flex items-center gap-2.5 min-w-0">
         <span className="bg-[#3B26CC] text-white font-bold px-2 py-0.5 rounded-md text-[10px] tracking-wide uppercase shrink-0">
-          AdMob
+          Ad
         </span>
         <div className="min-w-0">
           <p className="text-slate-800 dark:text-slate-200 font-semibold truncate">
@@ -235,7 +237,7 @@ export const AdBanner: React.FC<AdBannerProps> = ({
         </div>
       </div>
       <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#3B26CC] dark:text-indigo-400 shrink-0 ml-2">
-        <Smartphone size={12} /> Android SDK Ready
+        <Smartphone size={12} /> AdMob Ready
       </span>
     </div>
   );
