@@ -15,6 +15,7 @@ import {
 import { db } from '../storage/db';
 import { Card, Button, Dialog, EmptyState } from '../components/UI';
 import { KhataBookModule } from '../components/KhataBookModule';
+import { MonthlyFinancialReport } from '../components/MonthlyFinancialReport';
 import { getLocalDateStr } from '../utils/recurring';
 import { Expense, VaultDocument, SavingsGoal, FinanceSubTab } from '../types';
 
@@ -328,6 +329,9 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({ initialSubTab = 'e
               </span>
             </div>
           </div>
+
+          {/* Monthly Financial Report with Bar Chart Visualization */}
+          <MonthlyFinancialReport expenses={expenses} />
 
           {/* Category Donut Chart Card */}
           <Card className="p-5">
