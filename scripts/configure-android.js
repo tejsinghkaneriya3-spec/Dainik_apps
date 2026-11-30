@@ -120,3 +120,22 @@ if (fs.existsSync(gradlePropsPath)) {
   fs.writeFileSync(gradlePropsPath, props, 'utf8');
   console.log('✓ SocialLogin provider settings configured in gradle.properties');
 }
+
+// 5. Ensure Java 21 compatibility in android/app/build.gradle and AGP in android/build.gradle
+const appGradlePath = path.resolve('android/app/build.gradle');
+if (fs.existsSync(appGradlePath)) {
+  let appGradle = fs.readFileSync(appGradlePath, 'utf8');
+  if (!appGradle.includes('JavaVersion.VERSION_21')) {
+    appGradle = appGradle.replace(
+      /buildTypes\s*\{[\s\S]*?\}/,
+      `$&
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }`
+    );
+    fs.writeFileSync(appGradlePath, appGradle, 'utf8');
+    console.log('✓ Java 21 compatibility configured in android/app/build.gradle');
+  }
+}
+
