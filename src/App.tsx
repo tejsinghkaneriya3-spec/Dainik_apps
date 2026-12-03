@@ -99,6 +99,9 @@ export default function App() {
     if (!Capacitor.isNativePlatform()) {
       getRedirectResult(auth)
         .then((result) => {
+          if (typeof window !== 'undefined') {
+            sessionStorage.removeItem('dainik_redirect_login_in_progress');
+          }
           if (result?.user && navigator.onLine) {
             syncUserProfileToFirestore(result.user).catch((err) => {
               console.error('Failed to sync user profile after redirect:', err);
@@ -115,11 +118,22 @@ export default function App() {
             const code = (err as { code?: string })?.code || '';
             const msg = (err as { message?: string })?.message || '';
             if (code) {
-              setRedirectAuthError(
-                code === 'auth/unauthorized-domain'
-                  ? `डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत नहीं है।`
-                  : `Google Redirect लॉगिन त्रुटि (${code}): ${msg}`
-              );
+              if (code === 'auth/unauthorized-domain') {
+                setRedirectAuthError(
+                  `डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत नहीं है।`
+                );
+              } else if (
+                code === 'auth/web-storage-unsupported' ||
+                code === 'auth/operation-not-supported-in-this-environment'
+              ) {
+                setRedirectAuthError(
+                  'मोबाइल ब्राउज़र में कुकीज़/स्टोरेज ब्लॉक होने से Redirect लॉगिन पूरा नहीं हुआ। कृपया Chrome/Safari में 3rd-party cookies चालू करें या मुख्य टैब में खोलें।'
+                );
+              } else if (code === 'auth/network-request-failed') {
+                setRedirectAuthError('नेटवर्क त्रुटि: इंटरनेट कनेक्शन जांचकर पुनः प्रयास करें।');
+              } else {
+                setRedirectAuthError(`Google Redirect लॉगिन त्रुटि (${code}): ${msg}`);
+              }
             }
           }
         });

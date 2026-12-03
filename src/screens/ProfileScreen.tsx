@@ -128,6 +128,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [isAuthBusy, setIsAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [showRedirectFallback, setShowRedirectFallback] = useState(false);
+  const [unauthorizedDomainHost, setUnauthorizedDomainHost] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [isSavingAdMob, setIsSavingAdMob] = useState(false);
   const [isAdminAdMobOpen, setIsAdminAdMobOpen] = useState(false);
   const [cloudUsers, setCloudUsers] = useState<CloudUserRecord[]>([]);
@@ -179,8 +181,31 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const nativeSocialInitializedRef = useRef(false);
 
+  const isNativeCancelError = (err: unknown): boolean => {
+    const raw =
+      err instanceof Error ? err.message : (err as { message?: string })?.message || '';
+    const lower = raw.toLowerCase();
+    return (
+      lower.includes('cancel') ||
+      lower.includes('12501') ||
+      lower.includes('user canceled')
+    );
+  };
+
+  const handleCopyHostDomain = async (host: string) => {
+    try {
+      await navigator.clipboard.writeText(host);
+      setCopiedDomain(true);
+      showToast('success', `डोमेन कॉपी हुआ: ${host}`);
+      setTimeout(() => setCopiedDomain(false), 3000);
+    } catch {
+      showToast('error', `कृपया यह डोमेन कॉपी करें: ${host}`);
+    }
+  };
+
   const handleGoogleSignIn = async () => {
     setAuthError(null);
+    setUnauthorizedDomainHost(null);
     if (!navigator.onLine) {
       const msg = 'लॉगिन करने के लिए इंटरनेट कनेक्शन आवश्यक है।';
       setAuthError(msg);
@@ -203,13 +228,28 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           nativeSocialInitializedRef.current = true;
         }
 
-        const loginRes = await SocialLogin.login({
-          provider: 'google',
-          options: {
-            style: 'standard',
-            filterByAuthorizedAccounts: false,
-          },
-        });
+        let loginRes;
+        try {
+          loginRes = await SocialLogin.login({
+            provider: 'google',
+            options: {
+              style: 'bottom',
+              filterByAuthorizedAccounts: false,
+              autoSelectEnabled: false,
+            },
+          });
+        } catch (bottomErr: unknown) {
+          if (isNativeCancelError(bottomErr)) {
+            throw bottomErr;
+          }
+          loginRes = await SocialLogin.login({
+            provider: 'google',
+            options: {
+              style: 'standard',
+              filterByAuthorizedAccounts: false,
+            },
+          });
+        }
 
         const idToken =
           loginRes?.result && 'idToken' in loginRes.result ? loginRes.result.idToken : null;
@@ -221,6 +261,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         const credential = GoogleAuthProvider.credential(idToken);
         const cred = await signInWithCredential(auth, credential);
         setShowRedirectFallback(false);
+        setUnauthorizedDomainHost(null);
         setAuthError(null);
         showToast('success', `स्वागत है, ${cred.user.displayName || cred.user.email}!`);
         syncUserProfileToFirestore(cred.user).catch((syncErr) => {
@@ -231,6 +272,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
       const cred = await signInWithPopup(auth, googleProvider);
       setShowRedirectFallback(false);
+      setUnauthorizedDomainHost(null);
       setAuthError(null);
       showToast('success', `स्वागत है, ${cred.user.displayName || cred.user.email}!`);
       syncUserProfileToFirestore(cred.user).catch((syncErr) => {
@@ -244,27 +286,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       const lowerMsg = rawMessage.toLowerCase();
       let msg = 'Google लॉगिन में समस्या आई। कृपया पुनः प्रयास करें।';
 
-      if (Capacitor.isNativePlatform()) {
-        if (
-          lowerMsg.includes('cancel') ||
-          lowerMsg.includes('12501') ||
-          lowerMsg.includes('user canceled')
-        ) {
-          msg = 'Google लॉगिन रद्द कर दिया गया।';
-        } else if (
-          lowerMsg.includes('no credential') ||
-          lowerMsg.includes('developer_error') ||
-          lowerMsg.includes('10:') ||
-          lowerMsg.includes('16:') ||
-          lowerMsg.includes('reauth') ||
-          lowerMsg.includes('sha')
-        ) {
-          msg =
-            'Android APK में Google लॉगिन चालू करने के लिए Firebase Console → Project Settings → Your apps → Add Android App (com.dainik.app) में GitHub Actions Build Summary से APK का SHA-1 जोड़ें, या फ़ोन में Google खाता जांचें।';
-        } else if (rawMessage) {
-          msg = `APK Google लॉगिन त्रुटि: ${rawMessage}`;
-        }
-      } else if (code === 'auth/popup-closed-by-user') {
+      if (code === 'auth/popup-closed-by-user') {
         msg = 'लॉगिन पॉपअप पूरा होने से पहले बंद हो गया। यदि मोबाइल/PWA में पॉपअप काम न करे, तो नीचे "Redirect से लॉगिन करें" आज़माएं।';
         setShowRedirectFallback(true);
       } else if (code === 'auth/cancelled-popup-request') {
@@ -274,17 +296,59 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment'
       ) {
-        msg = 'ब्राउज़र या ऐप व्यू ने लॉगिन पॉपअप ब्लॉक किया है। कृपया पॉपअप की अनुमति दें या नीचे "Redirect से लॉगिन करें" चुनें।';
+        msg = 'मोबाइल ब्राउज़र ने लॉगिन पॉपअप ब्लॉक किया है। कृपया पॉपअप की अनुमति दें या नीचे "Redirect से लॉगिन करें" चुनें।';
+        setShowRedirectFallback(true);
+      } else if (code === 'auth/web-storage-unsupported') {
+        msg = 'ब्राउज़र स्टोरेज/कुकीज़ बंद होने से लॉगिन नहीं हो सका। कृपया Chrome या मुख्य मोबाइल ब्राउज़र में कुकीज़ चालू करें।';
         setShowRedirectFallback(true);
       } else if (code === 'auth/unauthorized-domain') {
-        msg = `यह डोमेन (${window.location.hostname}) Firebase Auth में अधिकृत (Authorized) नहीं है। नया APK GitHub Actions से बिल्ड करके इंस्टॉल करें या Firebase Console → Authorized domains में इसे जोड़ें।`;
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        if (host) setUnauthorizedDomainHost(host);
+        msg = `यह डोमेन (${host}) Firebase Auth में अधिकृत (Authorized) नहीं है। Firebase Console → Authentication → Settings → Authorized domains में इसे जोड़ें या आधिकारिक ऐप URL / APK से लॉगिन करें।`;
       } else if (code === 'auth/operation-not-allowed') {
-        msg = 'Firebase Console में Google Sign-In विकल्प सक्रिय (Enable) नहीं है।';
+        msg = 'Firebase Console → Authentication → Sign-in method में Google लॉगिन विकल्प सक्रिय (Enable) नहीं है।';
+      } else if (code === 'auth/invalid-credential') {
+        msg =
+          'Google टोकन सत्यापित नहीं हो सका (auth/invalid-credential)। कृपया जांचें कि Firebase Console में Web Client ID और Android SHA-1 सही जोड़े गए हैं।';
       } else if (code === 'auth/network-request-failed') {
         msg = 'नेटवर्क त्रुटि: कृपया अपना इंटरनेट कनेक्शन जांचें और पुनः प्रयास करें।';
-      } else if (code === 'auth/internal-error' || code) {
-        msg = `Google लॉगिन त्रुटि (${code}): ${rawMessage || 'पुनः प्रयास करें या Redirect लॉगिन आज़माएं।'}`;
-        setShowRedirectFallback(true);
+      } else if (code === 'auth/too-many-requests') {
+        msg = 'बहुत अधिक लॉगिन प्रयास किए गए। कृपया कुछ मिनट बाद पुनः प्रयास करें।';
+      } else if (code === 'auth/user-disabled') {
+        msg = 'यह Google खाता इस ऐप के लिए अक्षम (Disabled) किया गया है।';
+      } else if (code === 'auth/app-not-authorized') {
+        msg =
+          'यह ऐप Firebase प्रोजेक्ट के लिए अधिकृत नहीं है। Firebase Console में Android पैकेज (com.dainik.app) और SHA-1 सत्यापित करें।';
+      } else if (code === 'auth/internal-error' || code.startsWith('auth/')) {
+        msg = `Firebase लॉगिन त्रुटि (${code}): ${rawMessage || 'पुनः प्रयास करें।'}`;
+        if (!Capacitor.isNativePlatform()) {
+          setShowRedirectFallback(true);
+        }
+      } else if (Capacitor.isNativePlatform()) {
+        if (isNativeCancelError(err)) {
+          msg = 'Google लॉगिन रद्द कर दिया गया।';
+        } else if (
+          lowerMsg.includes('28444') ||
+          lowerMsg.includes('developer console') ||
+          lowerMsg.includes('developer_error') ||
+          lowerMsg.includes('failed to authorize') ||
+          lowerMsg.includes('error retrieving access token') ||
+          lowerMsg.includes('getauthorizationresultfromintent') ||
+          lowerMsg.includes('calling package') ||
+          lowerMsg.includes('no credential') ||
+          lowerMsg.includes('10:') ||
+          lowerMsg.includes('16:') ||
+          lowerMsg.includes('12500') ||
+          lowerMsg.includes('reauth') ||
+          lowerMsg.includes('sha')
+        ) {
+          msg =
+            'Android APK में Google लॉगिन के लिए Firebase Console → Project Settings → Your apps → Android App (com.dainik.app) में GitHub Actions Build Summary का SHA-1 जोड़ें, या फ़ोन में Google Play Services / Google खाता जांचें।';
+        } else if (rawMessage) {
+          msg = `APK Google लॉगिन त्रुटि: ${rawMessage}`;
+        }
+      } else if (rawMessage) {
+        msg = `Google लॉगिन त्रुटि: ${rawMessage}`;
       }
 
       setAuthError(msg);
@@ -296,6 +360,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const handleGoogleRedirectSignIn = async () => {
     setAuthError(null);
+    setUnauthorizedDomainHost(null);
     if (!navigator.onLine) {
       const msg = 'लॉगिन करने के लिए इंटरनेट कनेक्शन आवश्यक है।';
       setAuthError(msg);
@@ -311,10 +376,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     } catch (err: unknown) {
       console.error('Google Redirect Sign-In error:', err);
       const code = (err as { code?: string })?.code || '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
+      if (code === 'auth/unauthorized-domain' && host) {
+        setUnauthorizedDomainHost(host);
+      }
       const msg =
         code === 'auth/unauthorized-domain'
-          ? `डोमेन (${window.location.hostname}) Firebase में अधिकृत नहीं है।`
-          : `Redirect लॉगिन में समस्या (${code || 'error'})। कृपया ऐप को मुख्य Chrome टैब में खोलें।`;
+          ? `डोमेन (${host}) Firebase Auth में अधिकृत नहीं है।`
+          : `Redirect लॉगिन में समस्या (${code || 'error'})। कृपया ऐप को मुख्य Chrome/Safari टैब में खोलें।`;
       setAuthError(msg);
       showToast('error', msg);
       setIsAuthBusy(false);
@@ -633,9 +702,26 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 space-y-2">
             <div className="flex items-start gap-2 font-semibold">
               <AlertCircle size={15} className="shrink-0 mt-0.5" />
-              <span>{authError || redirectAuthError}</span>
+              <span className="break-words">{authError || redirectAuthError}</span>
             </div>
-            {showRedirectFallback && (
+            {(unauthorizedDomainHost ||
+              (redirectAuthError && redirectAuthError.includes('अधिकृत नहीं है'))) &&
+              typeof window !== 'undefined' && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="w-full"
+                  icon={<Copy size={13} />}
+                  onClick={() =>
+                    void handleCopyHostDomain(unauthorizedDomainHost || window.location.hostname)
+                  }
+                >
+                  {copiedDomain
+                    ? 'डोमेन कॉपी हो गया'
+                    : `डोमेन कॉपी करें (${unauthorizedDomainHost || window.location.hostname})`}
+                </Button>
+              )}
+            {showRedirectFallback && !Capacitor.isNativePlatform() && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1164,9 +1250,30 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       ) : (
         <div className="space-y-2.5">
           {(authError || redirectAuthError) && (
-            <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2 font-semibold">
-              <AlertCircle size={15} className="shrink-0 mt-0.5" />
-              <span>{authError || redirectAuthError}</span>
+            <div className="p-3 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 space-y-2">
+              <div className="flex items-start gap-2 font-semibold">
+                <AlertCircle size={15} className="shrink-0 mt-0.5" />
+                <span className="break-words">{authError || redirectAuthError}</span>
+              </div>
+              {(unauthorizedDomainHost ||
+                (redirectAuthError && redirectAuthError.includes('अधिकृत नहीं है'))) &&
+                typeof window !== 'undefined' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="w-full"
+                    icon={<Copy size={13} />}
+                    onClick={() =>
+                      void handleCopyHostDomain(
+                        unauthorizedDomainHost || window.location.hostname
+                      )
+                    }
+                  >
+                    {copiedDomain
+                      ? 'डोमेन कॉपी हो गया'
+                      : `डोमेन कॉपी करें (${unauthorizedDomainHost || window.location.hostname})`}
+                  </Button>
+                )}
             </div>
           )}
           <Button
@@ -1179,7 +1286,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             {isAuthBusy ? 'कनेक्ट हो रहा है...' : 'Google से लॉगिन करें'}
           </Button>
-          {showRedirectFallback && (
+          {showRedirectFallback && !Capacitor.isNativePlatform() && (
             <Button
               size="md"
               variant="outline"
