@@ -192,6 +192,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     );
   };
 
+  const isMobileOrStandaloneWeb =
+    !Capacitor.isNativePlatform() &&
+    typeof window !== 'undefined' &&
+    (/android|iphone|ipad|ipod|mobile/i.test(window.navigator.userAgent || '') ||
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+
+  const isEmbeddedWebView =
+    !Capacitor.isNativePlatform() &&
+    typeof window !== 'undefined' &&
+    (/; wv\)|fbav|fban|instagram|whatsapp|telegram|line\/|micromessenger/i.test(
+      window.navigator.userAgent || ''
+    ));
+
   const handleCopyHostDomain = async (host: string) => {
     try {
       await navigator.clipboard.writeText(host);
@@ -213,6 +227,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       return;
     }
     setIsAuthBusy(true);
+    const signInStartedAt = Date.now();
     try {
       if (Capacitor.isNativePlatform()) {
         if (!firebaseOAuthClientId) {
@@ -233,20 +248,23 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           loginRes = await SocialLogin.login({
             provider: 'google',
             options: {
-              style: 'bottom',
+              style: 'standard',
               filterByAuthorizedAccounts: false,
-              autoSelectEnabled: false,
             },
           });
-        } catch (bottomErr: unknown) {
-          if (isNativeCancelError(bottomErr)) {
-            throw bottomErr;
+        } catch (standardErr: unknown) {
+          const elapsed = Date.now() - signInStartedAt;
+          const isQuickAutoCancel = isNativeCancelError(standardErr) && elapsed < 1200;
+          if (isNativeCancelError(standardErr) && !isQuickAutoCancel) {
+            throw standardErr;
           }
           loginRes = await SocialLogin.login({
             provider: 'google',
             options: {
-              style: 'standard',
+              style: 'bottom',
               filterByAuthorizedAccounts: false,
+              autoSelectEnabled: false,
+              forcePrompt: true,
             },
           });
         }
@@ -270,6 +288,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         return;
       }
 
+      if (isEmbeddedWebView) {
+        setShowRedirectFallback(true);
+        throw new Error(
+          'आप इन-ऐप ब्राउज़र (WebView) में हैं जहाँ Google लॉगिन अपने-आप बंद हो जाता है। कृपया ऐप लिंक कॉपी करके सीधे Chrome या Safari में खोलें।'
+        );
+      }
+
       const cred = await signInWithPopup(auth, googleProvider);
       setShowRedirectFallback(false);
       setUnauthorizedDomainHost(null);
@@ -280,6 +305,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       });
     } catch (err: unknown) {
       console.error('Google Sign-In error:', err);
+      const elapsed = Date.now() - signInStartedAt;
       const code = (err as { code?: string })?.code || '';
       const rawMessage =
         err instanceof Error ? err.message : (err as { message?: string })?.message || '';
@@ -287,10 +313,14 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       let msg = 'Google लॉगिन में समस्या आई। कृपया पुनः प्रयास करें।';
 
       if (code === 'auth/popup-closed-by-user') {
-        msg = 'लॉगिन पॉपअप पूरा होने से पहले बंद हो गया। यदि मोबाइल/PWA में पॉपअप काम न करे, तो नीचे "Redirect से लॉगिन करें" आज़माएं।';
+        msg =
+          elapsed < 1800
+            ? 'मोबाइल ब्राउज़र ने लॉगिन पॉपअप को अपने-आप बंद कर दिया। कृपया नीचे "Redirect से लॉगिन करें (Mobile / PWA)" बटन इस्तेमाल करें।'
+            : 'लॉगिन पॉपअप पूरा होने से पहले बंद हो गया। यदि मोबाइल/PWA में पॉपअप काम न करे, तो नीचे "Redirect से लॉगिन करें" आज़माएं।';
         setShowRedirectFallback(true);
       } else if (code === 'auth/cancelled-popup-request') {
-        msg = 'पिछला लॉगिन अनुरोध रद्द हो गया। कृपया एक बार फिर प्रयास करें।';
+        msg =
+          'पिछला लॉगिन अनुरोध रद्द हो गया। कृपया 2 सेकंड रुककर पुनः प्रयास करें या नीचे "Redirect से लॉगिन करें" चुनें।';
         setShowRedirectFallback(true);
       } else if (
         code === 'auth/popup-blocked' ||
@@ -326,7 +356,10 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         }
       } else if (Capacitor.isNativePlatform()) {
         if (isNativeCancelError(err)) {
-          msg = 'Google लॉगिन रद्द कर दिया गया।';
+          msg =
+            elapsed < 1800
+              ? 'Android Google लॉगिन अपने-आप बंद हो गया। कृपया जांचें: (1) Firebase Console → Android App (com.dainik.app) में इस APK का Release/Debug SHA-1 जुड़ा हो, (2) फ़ोन में Google खाता और Google Play Services अपडेट हों।'
+              : 'Google लॉगिन रद्द कर दिया गया।';
         } else if (
           lowerMsg.includes('28444') ||
           lowerMsg.includes('developer console') ||
@@ -348,7 +381,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           msg = `APK Google लॉगिन त्रुटि: ${rawMessage}`;
         }
       } else if (rawMessage) {
-        msg = `Google लॉगिन त्रुटि: ${rawMessage}`;
+        msg = rawMessage;
       }
 
       setAuthError(msg);
@@ -721,7 +754,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     : `डोमेन कॉपी करें (${unauthorizedDomainHost || window.location.hostname})`}
                 </Button>
               )}
-            {showRedirectFallback && !Capacitor.isNativePlatform() && (
+            {(showRedirectFallback || isMobileOrStandaloneWeb) && !Capacitor.isNativePlatform() && (
               <Button
                 size="sm"
                 variant="outline"
@@ -1286,7 +1319,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           >
             {isAuthBusy ? 'कनेक्ट हो रहा है...' : 'Google से लॉगिन करें'}
           </Button>
-          {showRedirectFallback && !Capacitor.isNativePlatform() && (
+          {(showRedirectFallback || isMobileOrStandaloneWeb) && !Capacitor.isNativePlatform() && (
             <Button
               size="md"
               variant="outline"

@@ -32,6 +32,12 @@
   </head>
   <body class="bg-[#F4F5FA] dark:bg-[#0B0E17] text-slate-900 dark:text-slate-100 antialiased">
     <div id="root"></div>
+    <script>
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__deferredPWAInstallPrompt = e;
+      });
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

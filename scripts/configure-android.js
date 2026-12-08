@@ -272,6 +272,13 @@ if (fs.existsSync(appGradlePath)) {
   let updatedAppGradle = fs.readFileSync(appGradlePath, 'utf8');
   updatedAppGradle = updatedAppGradle.replace(/compileSdk\s*=?\s*\d+/g, 'compileSdk 36');
   updatedAppGradle = updatedAppGradle.replace(/targetSdk\s*=?\s*\d+/g, 'targetSdk 36');
+  const runNumber = parseInt(process.env.GITHUB_RUN_NUMBER || '2', 10);
+  const nextVersionCode = Number.isFinite(runNumber) && runNumber >= 2 ? runNumber : 2;
+  updatedAppGradle = updatedAppGradle.replace(/versionCode\s+\d+/, `versionCode ${nextVersionCode}`);
+  updatedAppGradle = updatedAppGradle.replace(
+    /versionName\s+["'][^"']+["']/,
+    `versionName "1.0.${nextVersionCode}"`
+  );
   fs.writeFileSync(appGradlePath, updatedAppGradle, 'utf8');
-  console.log('✓ compileSdk & targetSdk checked in android/app/build.gradle');
+  console.log(`✓ compileSdk 36, targetSdk 36, versionCode ${nextVersionCode} configured in android/app/build.gradle`);
 }

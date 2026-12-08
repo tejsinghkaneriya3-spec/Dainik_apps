@@ -78,15 +78,19 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
         run: |
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ] || [ -z "$RELEASE_STORE_PASSWORD" ] || [ -z "$RELEASE_KEY_ALIAS" ] || [ -z "$RELEASE_KEY_PASSWORD" ]; then
+            echo "::error::Missing one or more Release Keystore GitHub Secrets (RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD)."
+            exit 1
+          fi
+
           mkdir -p android/app
           echo "$RELEASE_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/app/dainik-release.jks
 
-          cat <<EOF > android/keystore.properties
-          storeFile=dainik-release.jks
-          storePassword=${RELEASE_STORE_PASSWORD}
-          keyAlias=${RELEASE_KEY_ALIAS}
-          keyPassword=${RELEASE_KEY_PASSWORD}
-          EOF
+          keytool -list -keystore android/app/dainik-release.jks -alias "$RELEASE_KEY_ALIAS" -storepass "$RELEASE_STORE_PASSWORD" >/dev/null
+
+          printf "storeFile=dainik-release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n" \
+            "$RELEASE_STORE_PASSWORD" "$RELEASE_KEY_ALIAS" "$RELEASE_KEY_PASSWORD" > android/keystore.properties
+          chmod 600 android/keystore.properties
 
           node -e '
           const fs = require("fs");
@@ -122,10 +126,12 @@ jobs:
             );
           }
 
-          content = content.replace(
-            /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
-            `$1\n            signingConfig signingConfigs.release`
-          );
+          if (!content.includes("signingConfig signingConfigs.release")) {
+            content = content.replace(
+              /(buildTypes\s*\{[\s\S]*?release\s*\{)/,
+              `$1\n            signingConfig signingConfigs.release`
+            );
+          }
 
           fs.writeFileSync(gradlePath, content, "utf8");
           '
@@ -144,8 +150,15 @@ jobs:
             gradle assembleRelease --no-daemon --stacktrace
           fi
           mkdir -p ../dist
-          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
-          test -n "$APK_PATH"
+          APK_PATH=$(find app/build/outputs/apk/release -name "*.apk" ! -name "*-unsigned.apk" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::No signed release APK found! Check signingConfigs in build.gradle."
+            exit 1
+          fi
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK_PATH"
+          fi
           cp "$APK_PATH" ../DAINIK-release.apk
           ls -lh ../DAINIK-release.apk
 
@@ -162,7 +175,8 @@ jobs:
             echo '```text'
             echo "$SHA_INFO"
             echo '```'
-            echo "Add this release SHA-1 to Firebase Console -> Project Settings -> Your apps -> Android App (com.dainik.app) if using Google Sign-In."
+            echo "- If you previously installed \`DAINIK-debug.apk\`, **uninstall it first** before installing \`DAINIK-release.apk\` (signing keys differ)."
+            echo "- Add this release **SHA-1** to Firebase Console -> Project Settings -> Your apps -> Android App (\`com.dainik.app\`) for Google Sign-In."
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload DAINIK Release APK Artifact
