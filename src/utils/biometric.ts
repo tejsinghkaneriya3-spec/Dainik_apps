@@ -59,7 +59,7 @@ const mapWebAuthnError = (err: unknown, action: 'register' | 'verify'): string =
 };
 
 export const registerBiometricCredential = async (
-  userLabel = 'DAINIK User'
+  userLabel = 'Dainik हिसाब किताब User'
 ): Promise<{ credentialId: string }> => {
   if (!isWebAuthnSupported()) {
     throw new Error('इस ब्राउज़र में Web Authentication API (WebAuthn) उपलब्ध नहीं है।');
@@ -80,7 +80,7 @@ export const registerBiometricCredential = async (
       publicKey: {
         challenge,
         rp: {
-          name: 'DAINIK',
+          name: 'Dainik हिसाब किताब',
           id: window.location.hostname,
         },
         user: {

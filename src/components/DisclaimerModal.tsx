@@ -18,7 +18,7 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({ isOpen, onClos
             <span>1. वित्तीय रिकॉर्ड-कीपिंग अस्वीकरण (Financial Disclaimer)</span>
           </div>
           <p className="text-slate-600 dark:text-slate-300 leading-relaxed text-[11.5px]">
-            DAINIK का खाता बुक (Khata Book), दैनिक खर्च ट्रैकर और ऋण/ब्याज कैलकुलेटर केवल व्यक्तिगत और छोटे व्यवसाय के <strong>रिकॉर्ड-कीपिंग</strong> उपकरण हैं। यह कोई बैंकिंग सेवा या वित्तीय ऋण देने वाली संस्था नहीं है। ऐप किसी प्रकार का वास्तविक धन हस्तांतरण नहीं करता। अपने महत्वपूर्ण वित्तीय फैसलों के लिए योग्य वित्तीय सलाहकार से सलाह लें।
+            Dainik हिसाब किताब का खाता बुक (Khata Book), दैनिक खर्च ट्रैकर और ऋण/ब्याज कैलकुलेटर केवल व्यक्तिगत और छोटे व्यवसाय के <strong>रिकॉर्ड-कीपिंग</strong> उपकरण हैं। यह कोई बैंकिंग सेवा या वित्तीय ऋण देने वाली संस्था नहीं है। ऐप किसी प्रकार का वास्तविक धन हस्तांतरण नहीं करता। अपने महत्वपूर्ण वित्तीय फैसलों के लिए योग्य वित्तीय सलाहकार से सलाह लें।
           </p>
         </div>
 
@@ -46,7 +46,7 @@ export const DisclaimerModal: React.FC<DisclaimerModalProps> = ({ isOpen, onClos
 
         {/* Terms summary */}
         <div className="text-xs text-slate-500 space-y-1 pt-1">
-          <p>DAINIK का उपयोग करके आप इन नियमों और शर्तों से सहमत होते हैं।</p>
+          <p>Dainik हिसाब किताब का उपयोग करके आप इन नियमों और शर्तों से सहमत होते हैं।</p>
           <div className="flex items-center justify-between pt-2">
             <a
               href="/terms"

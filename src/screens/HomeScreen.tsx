@@ -373,7 +373,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </button>
           </div>
           {pendingTasks.length === 0 ? (
-            <p className="text-xs text-slate-400 py-6 text-center">आज के सभी कार्य पूरे हो गए हैं!</p>
+            <p className="text-xs text-slate-400 py-6 text-center">
+              {tasks.length === 0 ? 'अभी कोई कार्य नहीं जोड़ा गया है!' : 'आज के सभी कार्य पूरे हो गए हैं!'}
+            </p>
           ) : (
             <div className="divide-y divide-slate-100 dark:divide-slate-800">
               {pendingTasks.slice(0, 3).map((t) => {

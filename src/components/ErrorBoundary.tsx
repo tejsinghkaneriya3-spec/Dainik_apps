@@ -45,7 +45,7 @@ export class ErrorBoundary extends React.Component<
               <AlertTriangle size={24} />
             </div>
             <h2 className="text-lg font-black text-gray-900 dark:text-gray-100">
-              DAINIK में अस्थायी त्रुटि
+              Dainik हिसाब किताब में अस्थायी त्रुटि
             </h2>
             <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed break-words">
               {friendlyMsg}

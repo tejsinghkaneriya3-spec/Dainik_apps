@@ -21,6 +21,7 @@ import { Expense, VaultDocument, SavingsGoal, FinanceSubTab } from '../types';
 
 interface FinanceScreenProps {
   initialSubTab?: FinanceSubTab;
+  refreshKey?: number;
 }
 
 const CATEGORY_META: Record<string, { label: string; color: string }> = {
@@ -35,7 +36,10 @@ const CATEGORY_META: Record<string, { label: string; color: string }> = {
   Other: { label: 'अन्य', color: '#64748B' },
 };
 
-export const FinanceScreen: React.FC<FinanceScreenProps> = ({ initialSubTab = 'expenses' }) => {
+export const FinanceScreen: React.FC<FinanceScreenProps> = ({
+  initialSubTab = 'expenses',
+  refreshKey = 0,
+}) => {
   const [subTab, setSubTab] = useState<FinanceSubTab>(initialSubTab);
 
   useEffect(() => {
@@ -72,6 +76,13 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({ initialSubTab = 'e
   // Deposit dialog state
   const [depositGoal, setDepositGoal] = useState<SavingsGoal | null>(null);
   const [depositAmount, setDepositAmount] = useState('');
+
+  useEffect(() => {
+    if (refreshKey === 0) return;
+    setExpenses(db.getExpenses());
+    setVault(db.getVault());
+    setSavingsGoals(db.getSavingsGoals());
+  }, [refreshKey]);
 
   const now = new Date();
   const thisMonthKey = getLocalDateStr(now).slice(0, 7);
@@ -259,7 +270,7 @@ export const FinanceScreen: React.FC<FinanceScreenProps> = ({ initialSubTab = 'e
       </div>
 
       {/* --- KHATA BOOK MODULE --- */}
-      {subTab === 'khata' && <KhataBookModule />}
+      {subTab === 'khata' && <KhataBookModule refreshKey={refreshKey} />}
 
       {/* --- EXPENSE MANAGER --- */}
       {subTab === 'expenses' && (

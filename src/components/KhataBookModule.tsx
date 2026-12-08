@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   BookOpen, Milk, Store, Home as HomeIcon, Plus, Trash2, Mic, MicOff,
   Volume2, VolumeX, Share2, ArrowUpRight, ArrowDownLeft, CheckCircle2,
@@ -47,9 +47,15 @@ const CATEGORY_META: Record<
   },
 };
 
-export const KhataBookModule: React.FC = () => {
+export const KhataBookModule: React.FC<{ refreshKey?: number }> = ({ refreshKey = 0 }) => {
   const [accounts, setAccounts] = useState<KhataAccount[]>(db.getKhataAccounts());
   const [entries, setEntries] = useState<KhataEntry[]>(db.getKhataEntries());
+
+  useEffect(() => {
+    if (refreshKey === 0) return;
+    setAccounts(db.getKhataAccounts());
+    setEntries(db.getKhataEntries());
+  }, [refreshKey]);
   const [categoryFilter, setCategoryFilter] = useState<KhataCategory | 'all'>('all');
   const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
 
@@ -278,7 +284,7 @@ export const KhataBookModule: React.FC = () => {
       .map((e) => `• ${e.date}: ${e.type === 'debit' ? '+' : '-'}₹${e.amount} (${e.note})`)
       .join('\n');
 
-    const text = `DAINIK खाता विवरण — ${account.name}\nकुल बकाया: ₹${stats.balance.toLocaleString('en-IN')}\n${
+    const text = `Dainik हिसाब किताब खाता विवरण — ${account.name}\nकुल बकाया: ₹${stats.balance.toLocaleString('en-IN')}\n${
       account.category === 'milk' ? `इस माह दूध: ${stats.monthlyLiters} लीटर\n` : ''
     }\nताज़ा एंट्री:\n${recent || 'कोई एंट्री नहीं'}`;
 

@@ -12,13 +12,13 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'icon.svg'],
+        includeAssets: ['favicon.ico', 'apple-touch-icon.png', 'app-icon.png'],
         manifest: {
           id: '/',
-          name: 'DAINIK — रोज़ के काम, एक ही ऐप में',
-          short_name: 'DAINIK',
+          name: 'Dainik हिसाब किताब — रोज़ के काम, एक ही ऐप में',
+          short_name: 'Dainik हिसाब किताब',
           description:
-            'भारतीय उपयोगकर्ताओं के लिए ऑफलाइन-फर्स्ट दैनिक उपयोगिता ऐप — खाता बुक, नोट्स, टास्क, खर्च, कैलकुलेटर, QR व AI सहायक।',
+            'Dainik हिसाब किताब — भारतीय उपयोगकर्ताओं के लिए ऑफलाइन-फर्स्ट दैनिक उपयोगिता ऐप: खाता बुक, नोट्स, टास्क, खर्च, कैलकुलेटर, QR व AI सहायक।',
           theme_color: '#3B26CC',
           background_color: '#F4F5FA',
           display: 'standalone',

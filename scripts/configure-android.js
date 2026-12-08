@@ -81,7 +81,7 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
   console.log('✓ MainActivity.java configured for SocialLogin plugin');
 }
 
-// 3. Configure mipmap PNG icons (NEVER copy PNGs into mipmap-anydpi-v26 which holds adaptive XMLs!)
+// 3. Configure mipmap PNG icons, adaptive background color & strings.xml app name
 const resDir = path.resolve('android/app/src/main/res');
 if (fs.existsSync(resDir)) {
   const anydpiDir = path.join(resDir, 'mipmap-anydpi-v26');
@@ -96,20 +96,46 @@ if (fs.existsSync(resDir)) {
 
   const densityMipmapDirs = ['mipmap-mdpi', 'mipmap-hdpi', 'mipmap-xhdpi', 'mipmap-xxhdpi', 'mipmap-xxxhdpi'];
   const iconSrc = path.resolve('public/pwa-512x512.png');
-  const roundSrc = path.resolve('public/pwa-maskable-512x512.png');
+  const maskableSrc = path.resolve('public/pwa-maskable-512x512.png');
 
   for (const d of densityMipmapDirs) {
     const targetDir = path.join(resDir, d);
     if (!fs.existsSync(targetDir)) continue;
     if (fs.existsSync(iconSrc)) {
       fs.copyFileSync(iconSrc, path.join(targetDir, 'ic_launcher.png'));
-      fs.copyFileSync(iconSrc, path.join(targetDir, 'ic_launcher_foreground.png'));
     }
-    if (fs.existsSync(roundSrc)) {
-      fs.copyFileSync(roundSrc, path.join(targetDir, 'ic_launcher_round.png'));
+    if (fs.existsSync(maskableSrc)) {
+      fs.copyFileSync(maskableSrc, path.join(targetDir, 'ic_launcher_foreground.png'));
+      fs.copyFileSync(maskableSrc, path.join(targetDir, 'ic_launcher_round.png'));
+    } else if (fs.existsSync(iconSrc)) {
+      fs.copyFileSync(iconSrc, path.join(targetDir, 'ic_launcher_foreground.png'));
+      fs.copyFileSync(iconSrc, path.join(targetDir, 'ic_launcher_round.png'));
     }
   }
-  console.log('✓ App icons updated across density mipmap folders (adaptive XMLs preserved)');
+
+  const valuesDir = path.join(resDir, 'values');
+  if (fs.existsSync(valuesDir)) {
+    const stringsPath = path.join(valuesDir, 'strings.xml');
+    if (fs.existsSync(stringsPath)) {
+      let stringsXml = fs.readFileSync(stringsPath, 'utf8');
+      stringsXml = stringsXml.replace(
+        /<string name="app_name">[^<]*<\/string>/,
+        '<string name="app_name">Dainik हिसाब किताब</string>'
+      );
+      stringsXml = stringsXml.replace(
+        /<string name="title_activity_main">[^<]*<\/string>/,
+        '<string name="title_activity_main">Dainik हिसाब किताब</string>'
+      );
+      fs.writeFileSync(stringsPath, stringsXml, 'utf8');
+    }
+
+    const bgColorXml = `<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">#081C7A</color>\n</resources>\n`;
+    const icLauncherBgPath = path.join(valuesDir, 'ic_launcher_background.xml');
+    if (fs.existsSync(icLauncherBgPath)) {
+      fs.writeFileSync(icLauncherBgPath, bgColorXml, 'utf8');
+    }
+  }
+  console.log('✓ App icons, adaptive background, and "Dainik हिसाब किताब" strings updated for Android');
 }
 
 // 4. Configure SocialLogin provider flags & JVM memory in gradle.properties
@@ -282,3 +308,80 @@ if (fs.existsSync(appGradlePath)) {
   fs.writeFileSync(appGradlePath, updatedAppGradle, 'utf8');
   console.log(`✓ compileSdk 36, targetSdk 36, versionCode ${nextVersionCode} configured in android/app/build.gradle`);
 }
+
+// 9. Harden @capgo/capacitor-social-login GoogleProvider.java for reliable Firebase idToken login on Android
+const googleProviderPath = path.resolve(
+  'node_modules/@capgo/capacitor-social-login/android/src/main/java/ee/forgr/capacitor/social/login/GoogleProvider.java'
+);
+if (fs.existsSync(googleProviderPath)) {
+  let gp = fs.readFileSync(googleProviderPath, 'utf8');
+  let patched = false;
+
+  // 9a. Explicitly pass filterByAuthorizedAccounts and autoSelectEnabled (Google builder defaults filterByAuthorizedAccounts to true!)
+  const oldBottomFlags = `            if (filterByAuthorizedAccounts) {
+                googleIdOptionBuilder.setFilterByAuthorizedAccounts(true);
+            }
+
+            if (autoSelectEnabled) {
+                googleIdOptionBuilder.setAutoSelectEnabled(true);
+            }`;
+  const newBottomFlags = `            googleIdOptionBuilder.setFilterByAuthorizedAccounts(filterByAuthorizedAccounts);
+            googleIdOptionBuilder.setAutoSelectEnabled(autoSelectEnabled);`;
+  if (gp.includes(oldBottomFlags)) {
+    gp = gp.replace(oldBottomFlags, newBottomFlags);
+    patched = true;
+  }
+
+  // 9b. Pass Activity (not generic Context) to CredentialManager & Identity.getAuthorizationClient
+  if (gp.includes('credentialManager.getCredentialAsync(\n            context,')) {
+    gp = gp.replace(
+      'credentialManager.getCredentialAsync(\n            context,',
+      'credentialManager.getCredentialAsync(\n            activity,'
+    );
+    patched = true;
+  }
+  if (gp.includes('Identity.getAuthorizationClient(context)')) {
+    gp = gp.replace(
+      'Identity.getAuthorizationClient(context)',
+      'Identity.getAuthorizationClient(activity)'
+    );
+    patched = true;
+  }
+
+  // 9c. Preserve valid idToken if secondary getAuthorizationClient fails or is canceled (Firebase only needs idToken)
+  const oldCatch = `                                } catch (Exception e) {
+                                    call.reject("Error retrieving access token: " + e.getMessage());
+                                }`;
+  const newCatch = `                                } catch (Exception e) {
+                                    Log.w(LOG_TAG, "Secondary access token failed, returning idToken for Firebase Auth: " + e.getMessage());
+                                    if (GoogleProvider.this.mode == GoogleProviderLoginType.ONLINE && googleIdTokenCredential.getIdToken() != null && !googleIdTokenCredential.getIdToken().isEmpty()) {
+                                        try {
+                                            JSObject accessTokenObj = new JSObject();
+                                            accessTokenObj.put("token", "");
+                                            resultObj.put("accessToken", accessTokenObj);
+                                            resultObj.put("profile", user);
+                                            resultObj.put("idToken", googleIdTokenCredential.getIdToken());
+                                            resultObj.put("responseType", "online");
+                                            response.put("result", resultObj);
+                                            call.resolve(response);
+                                            return;
+                                        } catch (Exception resolveErr) {
+                                            call.reject("Error retrieving access token: " + e.getMessage());
+                                            return;
+                                        }
+                                    }
+                                    call.reject("Error retrieving access token: " + e.getMessage());
+                                }`;
+  if (gp.includes(oldCatch)) {
+    gp = gp.replace(oldCatch, newCatch);
+    patched = true;
+  }
+
+  if (patched) {
+    fs.writeFileSync(googleProviderPath, gp, 'utf8');
+    console.log('✓ GoogleProvider.java patched for Activity context, filterByAuthorizedAccounts=false, and idToken fallback');
+  } else {
+    console.log('✓ GoogleProvider.java already patched or up to date');
+  }
+}
+

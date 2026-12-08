@@ -30,7 +30,6 @@ import {
   Languages,
   ChevronRight,
   Lock,
-  Smartphone,
   Fingerprint,
   KeyRound,
   Bell,
@@ -51,7 +50,6 @@ import {
   isBrowserNotificationSupported,
   requestBrowserNotificationPermission,
 } from '../utils/recurring';
-import { PWAInstallButton } from '../components/PWAInstallButton';
 import { db } from '../storage/db';
 import {
   AdMobBridge,
@@ -355,11 +353,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           setShowRedirectFallback(true);
         }
       } else if (Capacitor.isNativePlatform()) {
+        const shortDetail = rawMessage ? ` [${rawMessage.slice(0, 140)}]` : '';
         if (isNativeCancelError(err)) {
           msg =
             elapsed < 1800
-              ? 'Android Google लॉगिन अपने-आप बंद हो गया। कृपया जांचें: (1) Firebase Console → Android App (com.dainik.app) में इस APK का Release/Debug SHA-1 जुड़ा हो, (2) फ़ोन में Google खाता और Google Play Services अपडेट हों।'
-              : 'Google लॉगिन रद्द कर दिया गया।';
+              ? `Android Google लॉगिन अपने-आप बंद हो गया। कृपया जांचें: (1) Firebase Console → Android App (com.dainik.app) में इस APK का Release/Debug SHA-1 जुड़ा हो, (2) फ़ोन में Google खाता और Google Play Services अपडेट हों।${shortDetail}`
+              : `Google लॉगिन रद्द कर दिया गया।${shortDetail}`;
         } else if (
           lowerMsg.includes('28444') ||
           lowerMsg.includes('developer console') ||
@@ -375,8 +374,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           lowerMsg.includes('reauth') ||
           lowerMsg.includes('sha')
         ) {
-          msg =
-            'Android APK में Google लॉगिन के लिए Firebase Console → Project Settings → Your apps → Android App (com.dainik.app) में GitHub Actions Build Summary का SHA-1 जोड़ें, या फ़ोन में Google Play Services / Google खाता जांचें।';
+          msg = `Android APK में Google लॉगिन के लिए Firebase Console → Project Settings → Your apps → Android App (com.dainik.app) में GitHub Actions Build Summary का SHA-1 जोड़ें, या फ़ोन में Google Play Services / Google खाता जांचें।${shortDetail}`;
         } else if (rawMessage) {
           msg = `APK Google लॉगिन त्रुटि: ${rawMessage}`;
         }
@@ -503,7 +501,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         showToast('success', 'बैकअप सफलतापूर्वक रीस्टोर हो गया! ऐप रीलोड हो रहा है...');
         setTimeout(() => window.location.reload(), 1000);
       } else {
-        showToast('error', 'अमान्य बैकअप फाइल! कृपया सही DAINIK .json फाइल चुनें।');
+        showToast('error', 'अमान्य बैकअप फाइल! कृपया सही Dainik हिसाब किताब .json फाइल चुनें।');
       }
     } catch {
       showToast('error', 'फाइल पढ़ने में समस्या आई।');
@@ -526,7 +524,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
     setIsBiometricBusy(true);
     try {
-      const label = currentUser?.email || currentUser?.displayName || 'DAINIK User';
+      const label = currentUser?.email || currentUser?.displayName || 'Dainik हिसाब किताब User';
       const { credentialId } = await registerBiometricCredential(label);
       const updated: AppSettings = {
         ...settings,
@@ -704,7 +702,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-lg font-extrabold text-slate-900 dark:text-white truncate">
-                  {currentUser?.displayName || 'DAINIK उपयोगकर्ता'}
+                  {currentUser?.displayName || 'Dainik हिसाब किताब उपयोगकर्ता'}
                 </h2>
                 {isAdmin && <Badge variant="amber">Admin</Badge>}
               </div>
@@ -1080,20 +1078,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </div>
         </div>
 
-        {/* Install on Mobile (PWA) Row */}
-        <div className="p-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-[#3B26CC] dark:text-indigo-400 flex items-center justify-center shrink-0">
-              <Smartphone size={18} />
-            </div>
-            <div>
-              <h4 className="text-sm font-bold text-slate-900 dark:text-white">मोबाइल में इंस्टॉल करें</h4>
-              <p className="text-xs text-slate-500">होम स्क्रीन पर ऐप आइकन जोड़ें और ऑफ़लाइन चलाएं</p>
-            </div>
-          </div>
-          <PWAInstallButton variant="card" />
-        </div>
-
         {/* About Row */}
         <div className="p-4 flex items-start gap-3">
           <div className="w-9 h-9 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
@@ -1101,7 +1085,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </div>
           <div>
             <h4 className="text-sm font-bold text-slate-900 dark:text-white">
-              DAINIK ऐप के बारे में (v1.0.0)
+              Dainik हिसाब किताब ऐप के बारे में (v1.0.0)
             </h4>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
               रोज़ के काम, एक ही ऐप में — नोट्स, टास्क, खाता बुक, फाइनेंस, कैलकुलेटर, QR और AI सहायक।
@@ -1433,7 +1417,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       <Dialog isOpen={isPrivacyOpen} onClose={() => setIsPrivacyOpen(false)} title="गोपनीयता और डेटा सुरक्षा">
         <div className="space-y-3 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
           <p>
-            DAINIK ऑफ़लाइन-फर्स्ट (Offline-First) सिद्धांत पर काम करता है। आपके नोट्स, टास्क, खाता बुक, खर्च और
+            Dainik हिसाब किताब ऑफ़लाइन-फर्स्ट (Offline-First) सिद्धांत पर काम करता है। आपके नोट्स, टास्क, खाता बुक, खर्च और
             दस्तावेज़ वॉल्ट का डेटा आपके डिवाइस के स्थानीय स्टोरेज में ही रहता है।
           </p>
           <p>

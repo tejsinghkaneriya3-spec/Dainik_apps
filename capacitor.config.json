@@ -1,6 +1,6 @@
 {
   "appId": "com.dainik.app",
-  "appName": "DAINIK",
+  "appName": "Dainik हिसाब किताब",
   "webDir": "dist",
   "server": {
     "androidScheme": "https"

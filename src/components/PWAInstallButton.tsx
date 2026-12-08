@@ -79,7 +79,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
       <Dialog
         isOpen={showGuideModal}
         onClose={() => setShowGuideModal(false)}
-        title="मोबाइल में DAINIK इंस्टॉल करें"
+        title="मोबाइल में Dainik हिसाब किताब इंस्टॉल करें"
       >
         <div className="space-y-4 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
           {isInIframe && (
@@ -127,7 +127,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
             </p>
             <ul className="list-disc pl-4 space-y-1">
               <li>
-                यदि फ़ोन में पहले से पुराना <strong>Debug APK</strong> इंस्टॉल है, तो नया <strong>Release APK</strong> इंस्टॉल करने से पहले पुराने DAINIK ऐप को <strong>Uninstall</strong> करें।
+                यदि फ़ोन में पहले से पुराना <strong>Debug APK</strong> इंस्टॉल है, तो नया <strong>Release APK</strong> इंस्टॉल करने से पहले पुराने Dainik हिसाब किताब ऐप को <strong>Uninstall</strong> करें।
               </li>
               <li>
                 फ़ोन की <strong>Settings → Install unknown apps</strong> में Chrome/Files को अनुमति दें।

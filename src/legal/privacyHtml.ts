@@ -4,7 +4,7 @@ export function getPrivacyPolicyHtml(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>गोपनीयता नीति (Privacy Policy) - DAINIK</title>
+  <title>गोपनीयता नीति (Privacy Policy) - Dainik हिसाब किताब</title>
   <style>
     :root {
       --primary: #3B26CC;
@@ -69,12 +69,12 @@ export function getPrivacyPolicyHtml(): string {
 <body>
   <div class="container">
     <div class="badge">Google Play Developer Policy Compliant</div>
-    <h1>DAINIK - गोपनीयता नीति (Privacy Policy)</h1>
+    <h1>Dainik हिसाब किताब - गोपनीयता नीति (Privacy Policy)</h1>
     <p><strong>प्रभावी तिथि (Effective Date):</strong> 26 नवंबर 2026 | <strong>अंतिम अद्यतन (Last Updated):</strong> 26 नवंबर 2026</p>
-    <p>DAINIK ("हम", "ऐप", या "हमारा") आपके व्यक्तिगत डेटा और गोपनीयता का सम्मान करता है। यह गोपनीयता नीति बताती है कि जब आप हमारे एंड्रॉइड एप्लिकेशन (पैकेज: <code>com.dainik.app</code>) और संबंधित वेब सेवाओं का उपयोग करते हैं, तो आपकी जानकारी कैसे सुरक्षित रखी जाती है।</p>
+    <p>Dainik हिसाब किताब ("हम", "ऐप", या "हमारा") आपके व्यक्तिगत डेटा और गोपनीयता का सम्मान करता है। यह गोपनीयता नीति बताती है कि जब आप हमारे एंड्रॉइड एप्लिकेशन (पैकेज: <code>com.dainik.app</code>) और संबंधित वेब सेवाओं का उपयोग करते हैं, तो आपकी जानकारी कैसे सुरक्षित रखी जाती है।</p>
 
     <h2>1. डेटा संग्रहण और उपयोग (Data Collection & Usage)</h2>
-    <p>DAINIK मुख्य रूप से <strong>ऑफ़लाइन-फर्स्ट (Offline-First)</strong> आर्किटेक्चर पर काम करता है। आपका डेटा आपके नियंत्रण में है:</p>
+    <p>Dainik हिसाब किताब मुख्य रूप से <strong>ऑफ़लाइन-फर्स्ट (Offline-First)</strong> आर्किटेक्चर पर काम करता है। आपका डेटा आपके नियंत्रण में है:</p>
     <ul>
       <li><strong>स्थानीय डेटा (Local Data):</strong> आपके नोट्स, कार्य (Tasks), दैनिक रिमाइंडर, खाता बुक के लेन-देन, खर्च और सेटिंग्स आपके डिवाइस के सुरक्षित स्टोरेज (IndexedDB / LocalStorage) में स्थानीय रूप से सहेजे जाते हैं। बिना आपकी अनुमति के यह डेटा डिवाइस से बाहर नहीं जाता।</li>
       <li><strong>खाता और प्रोफ़ाइल (Account Information):</strong> यदि आप Google से साइन-इन करते हैं, तो हम केवल आपका नाम, ईमेल पता और प्रोफ़ाइल चित्र प्राप्त करते हैं ताकि आपकी प्रोफ़ाइल और वैकल्पिक क्लाउड बैकअप को सुरक्षित रूप से सिंक किया जा सके।</li>
@@ -82,7 +82,7 @@ export function getPrivacyPolicyHtml(): string {
     </ul>
 
     <h2>2. एंड्रॉइड डिवाइस अनुमतियाँ (Device Permissions)</h2>
-    <p>DAINIK केवल आवश्यक सुविधाओं के लिए ही अनुमतियाँ मांगता है:</p>
+    <p>Dainik हिसाब किताब केवल आवश्यक सुविधाओं के लिए ही अनुमतियाँ मांगता है:</p>
     <ul>
       <li><strong>कैमरा (CAMERA):</strong> केवल ऐप के भीतर QR कोड को लाइव स्कैन करने के लिए उपयोग किया जाता है। कोई भी फ़ोटो या वीडियो रिकॉर्ड या स्टोर नहीं किया जाता।</li>
       <li><strong>माइक्रोफ़ोन (RECORD_AUDIO):</strong> केवल तभी उपयोग किया जाता है जब आप वॉयस नोट बनाने या बोलकर टेक्स्ट टाइप (Speech-to-Text) करने के लिए माइक बटन दबाते हैं।</li>
@@ -108,12 +108,12 @@ export function getPrivacyPolicyHtml(): string {
     </ul>
 
     <h2>5. बच्चों की गोपनीयता (Children's Privacy)</h2>
-    <p>DAINIK 13 वर्ष से कम आयु के बच्चों से जानबूझकर कोई व्यक्तिगत जानकारी एकत्र नहीं करता है। यदि कोई माता-पिता या अभिभावक पाते हैं कि उनके बच्चे ने बिना सहमति के जानकारी दी है, तो कृपया हमसे संपर्क करें, हम तुरंत डेटा हटा देंगे।</p>
+    <p>Dainik हिसाब किताब 13 वर्ष से कम आयु के बच्चों से जानबूझकर कोई व्यक्तिगत जानकारी एकत्र नहीं करता है। यदि कोई माता-पिता या अभिभावक पाते हैं कि उनके बच्चे ने बिना सहमति के जानकारी दी है, तो कृपया हमसे संपर्क करें, हम तुरंत डेटा हटा देंगे।</p>
 
     <h2>6. डेवलपर संपर्क (Developer Contact)</h2>
     <div class="contact-box">
       <p>यदि इस गोपनीयता नीति या आपके डेटा के संबंध में कोई प्रश्न या सुझाव हैं, तो आप सीधे डेवलपर से संपर्क कर सकते हैं:</p>
-      <p><strong>डेवलपर:</strong> DAINIK App Team</p>
+      <p><strong>डेवलपर:</strong> Dainik हिसाब किताब Team</p>
       <p><strong>ईमेल:</strong> <a href="mailto:tejsinghkaneriya3@gmail.com">tejsinghkaneriya3@gmail.com</a></p>
       <p><strong>वेबसाइट / सपोर्ट:</strong> <a href="https://github.com/tejsinghkaneriya3-spec/Dainik_apps">GitHub Project Repository</a></p>
     </div>
@@ -128,7 +128,7 @@ export function getTermsHtml(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>नियम और अस्वीकरण (Terms & Disclaimer) - DAINIK</title>
+  <title>नियम और अस्वीकरण (Terms & Disclaimer) - Dainik हिसाब किताब</title>
   <style>
     :root {
       --primary: #3B26CC;
@@ -171,14 +171,14 @@ export function getTermsHtml(): string {
 </head>
 <body>
   <div class="container">
-    <h1>DAINIK - नियम और कानूनी अस्वीकरण (Terms & Disclaimer)</h1>
+    <h1>Dainik हिसाब किताब - नियम और कानूनी अस्वीकरण (Terms & Disclaimer)</h1>
     <p><strong>अंतिम अद्यतन:</strong> 26 नवंबर 2026</p>
 
     <h2>1. वित्तीय अस्वीकरण (Financial Bookkeeping Disclaimer)</h2>
     <div class="box">
-      <p>DAINIK का खाता बुक (Khata Book), दैनिक खर्च ट्रैकर और ऋण/ब्याज कैलकुलेटर विशुद्ध रूप से व्यक्तिगत और व्यावसायिक <strong>रिकॉर्ड-कीपिंग (Record Keeping)</strong> उपकरण हैं।</p>
+      <p>Dainik हिसाब किताब का खाता बुक (Khata Book), दैनिक खर्च ट्रैकर और ऋण/ब्याज कैलकुलेटर विशुद्ध रूप से व्यक्तिगत और व्यावसायिक <strong>रिकॉर्ड-कीपिंग (Record Keeping)</strong> उपकरण हैं।</p>
       <ul>
-        <li>DAINIK कोई बैंक, गैर-बैंकिंग वित्तीय कंपनी (NBFC), या SEBI-पंजीकृत वित्तीय सलाहकार नहीं है।</li>
+        <li>Dainik हिसाब किताब कोई बैंक, गैर-बैंकिंग वित्तीय कंपनी (NBFC), या SEBI-पंजीकृत वित्तीय सलाहकार नहीं है।</li>
         <li>ऐप किसी भी प्रकार का वास्तविक धन हस्तांतरण, जमा या ऋण स्वीकृति नहीं करता है।</li>
         <li>लेन-देन की सत्यता और प्रविष्टियों के लिए उपयोगकर्ता स्वयं जिम्मेदार हैं। महत्वपूर्ण वित्तीय निर्णयों के लिए प्रमाणित वित्तीय विशेषज्ञ से सलाह लें।</li>
       </ul>
@@ -195,11 +195,11 @@ export function getTermsHtml(): string {
 
     <h2>3. AI सहायक अस्वीकरण (AI Assistant Disclaimer)</h2>
     <div class="box">
-      <p>DAINIK में उपलब्ध AI सहायक Google Gemini भाषा मॉडल द्वारा संचालित है। AI द्वारा दिए गए सुझाव, विचार या प्रारूप सामान्य उत्पादकता और जानकारी के उद्देश्य से हैं। यह किसी कानूनी, कर या आधिकारिक विशेषज्ञ सलाह का विकल्प नहीं है।</p>
+      <p>Dainik हिसाब किताब में उपलब्ध AI सहायक Google Gemini भाषा मॉडल द्वारा संचालित है। AI द्वारा दिए गए सुझाव, विचार या प्रारूप सामान्य उत्पादकता और जानकारी के उद्देश्य से हैं। यह किसी कानूनी, कर या आधिकारिक विशेषज्ञ सलाह का विकल्प नहीं है।</p>
     </div>
 
     <h2>4. बौद्धिक संपदा और उचित उपयोग</h2>
-    <p>DAINIK ऐप के सभी अधिकार, डिज़ाइन, लोगो और कोड कॉपीराइट द्वारा संरक्षित हैं। उपयोगकर्ता व्यक्तिगत या व्यावसायिक दैनिक कार्यों के प्रबंधन के लिए इसका निःशुल्क उपयोग कर सकते हैं।</p>
+    <p>Dainik हिसाब किताब ऐप के सभी अधिकार, डिज़ाइन, लोगो और कोड कॉपीराइट द्वारा संरक्षित हैं। उपयोगकर्ता व्यक्तिगत या व्यावसायिक दैनिक कार्यों के प्रबंधन के लिए इसका निःशुल्क उपयोग कर सकते हैं।</p>
   </div>
 </body>
 </html>`;
@@ -211,7 +211,7 @@ export function getDataDeletionHtml(): string {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>डेटा और खाता मिटाने का अनुरोध (Data Deletion Request) - DAINIK</title>
+  <title>डेटा और खाता मिटाने का अनुरोध (Data Deletion Request) - Dainik हिसाब किताब</title>
   <style>
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Noto Sans Devanagari", sans-serif;
@@ -246,14 +246,14 @@ export function getDataDeletionHtml(): string {
 </head>
 <body>
   <div class="card">
-    <h1>DAINIK - उपयोगकर्ता खाता और डेटा विलोपन (Account & Data Deletion)</h1>
+    <h1>Dainik हिसाब किताब - उपयोगकर्ता खाता और डेटा विलोपन (Account & Data Deletion)</h1>
     <p>Google Play Store नीति के अनुसार, उपयोगकर्ता अपने खाते और उससे जुड़े सभी डेटा को स्थायी रूप से हटाने का अनुरोध करने के लिए स्वतंत्र हैं।</p>
 
     <h3>विधि 1: ऐप के भीतर से तुरंत हटाएं (अनुशंसित)</h3>
     <div class="step">
       <strong>कदम:</strong>
       <ol>
-        <li>अपने फोन में DAINIK ऐप खोलें।</li>
+        <li>अपने फोन में Dainik हिसाब किताब ऐप खोलें।</li>
         <li>नीचे दिए गए <strong>प्रोफ़ाइल (Profile)</strong> टैब पर जाएं।</li>
         <li>नीचे स्क्रॉल करें और <strong>"खाता और क्लाउड डेटा मिटाएं"</strong> या <strong>"सभी डेटा मिटाएं"</strong> बटन पर टैप करें।</li>
         <li>पुष्टि करें। आपका खाता, प्रोफ़ाइल और डेटाबेस से रिकॉर्ड तुरंत और स्थायी रूप से मिटा दिया जाएगा।</li>

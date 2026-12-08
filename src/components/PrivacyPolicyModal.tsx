@@ -47,7 +47,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
             <div className="p-3.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300 font-medium">
               <p className="font-bold">🛡️ Google Play Developer Policy Compliant</p>
               <p className="text-[11px] mt-0.5">
-                DAINIK ऑफ़लाइन-फर्स्ट ऐप है। आपका कोई भी व्यक्तिगत नोट या वित्तीय डेटा बिना आपकी सहमति के किसी बाहरी सर्वर पर नहीं भेजा जाता।
+                Dainik हिसाब किताब ऑफ़लाइन-फर्स्ट ऐप है। आपका कोई भी व्यक्तिगत नोट या वित्तीय डेटा बिना आपकी सहमति के किसी बाहरी सर्वर पर नहीं भेजा जाता।
               </p>
             </div>
             <div className="space-y-2">
@@ -91,7 +91,7 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({
               <li><strong>Google AdMob:</strong> ऐप को मुफ़्त बनाए रखने के लिए विज्ञापन (Google नीति अनुरूप)।</li>
               <li><strong>Google Gemini API:</strong> AI सहायक व ट्रांसक्रिप्शन के लिए सुरक्षित प्रॉक्सी।</li>
             </ul>
-            <p className="text-[11px] text-slate-500">DAINIK किसी भी डेटा ब्रोकर को आपका डेटा नहीं बेचता।</p>
+            <p className="text-[11px] text-slate-500">Dainik हिसाब किताब किसी भी डेटा ब्रोकर को आपका डेटा नहीं बेचता।</p>
           </div>
         )}
 

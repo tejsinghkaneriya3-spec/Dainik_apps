@@ -98,7 +98,10 @@ export default function App() {
 
     if (!Capacitor.isNativePlatform()) {
       getRedirectResult(auth)
-        .then((result) => {
+        .then(async (result) => {
+          const wasRedirecting =
+            typeof window !== 'undefined' &&
+            sessionStorage.getItem('dainik_redirect_login_in_progress') === '1';
           if (typeof window !== 'undefined') {
             sessionStorage.removeItem('dainik_redirect_login_in_progress');
           }
@@ -106,6 +109,13 @@ export default function App() {
             syncUserProfileToFirestore(result.user).catch((err) => {
               console.error('Failed to sync user profile after redirect:', err);
             });
+          } else if (wasRedirecting) {
+            await auth.authStateReady();
+            if (!auth.currentUser) {
+              setRedirectAuthError(
+                'मोबाइल ब्राउज़र में Redirect लॉगिन सेशन पूरा नहीं हो सका (तीसरे-पक्ष की कुकीज़/स्टोरेज ब्लॉक)। कृपया Chrome में मुख्य "Google से लॉगिन करें" (पॉपअप अनुमति के साथ) बटन से लॉगिन करें।'
+              );
+            }
           }
         })
         .catch((err: unknown) => {
@@ -220,7 +230,7 @@ export default function App() {
 
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
           try {
-            new Notification('DAINIK रिमाइंडर', {
+            new Notification('Dainik हिसाब किताब रिमाइंडर', {
               body: `${dueReminder.title} (${formatTime12h(dueReminder.time)})`,
               icon: '/pwa-192x192.png',
             });
@@ -254,7 +264,7 @@ export default function App() {
 
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
           try {
-            new Notification('DAINIK दैनिक कार्य रिमाइंडर', {
+            new Notification('Dainik हिसाब किताब दैनिक कार्य रिमाइंडर', {
               body: `${dueTask.title} (${formatTime12h(dueTask.dueTime)})`,
               icon: '/pwa-192x192.png',
             });
@@ -476,7 +486,9 @@ export default function App() {
             <ProductivityScreen initialSubTab={productivitySub} refreshKey={dataVersion} />
           )}
           {currentTab === 'tools' && <ToolsScreen initialSubTab={toolsSub} />}
-          {currentTab === 'finance' && <FinanceScreen initialSubTab={financeSub} />}
+          {currentTab === 'finance' && (
+            <FinanceScreen initialSubTab={financeSub} refreshKey={dataVersion} />
+          )}
           {currentTab === 'profile' && (
             <ProfileScreen
               settings={settings}

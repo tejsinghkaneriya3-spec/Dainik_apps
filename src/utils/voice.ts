@@ -143,6 +143,7 @@ export const stopSpeaking = (): void => {
 
 export const startVoiceListening = (options: {
   lang?: 'hi-IN' | 'en-IN';
+  onInterim?: (transcript: string) => void;
   onResult: (transcript: string) => void;
   onError?: (message: string) => void;
   onEnd?: () => void;
@@ -154,17 +155,36 @@ export const startVoiceListening = (options: {
     return null;
   }
 
+  let handledFinal = false;
+
   try {
     const recognition = new Ctor();
     recognition.lang = options.lang || 'hi-IN';
-    recognition.interimResults = false;
+    recognition.interimResults = Boolean(options.onInterim);
     recognition.maxAlternatives = 1;
     recognition.continuous = false;
 
     recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript?.trim();
-      if (transcript) {
-        options.onResult(transcript);
+      let interim = '';
+      let finalText = '';
+      for (let i = 0; i < event.results.length; i += 1) {
+        const res = event.results[i];
+        const piece = res?.[0]?.transcript || '';
+        if (!piece) continue;
+        if (res.isFinal) {
+          finalText += piece + ' ';
+        } else {
+          interim += piece;
+        }
+      }
+      if (interim.trim()) {
+        options.onInterim?.(interim.trim());
+      }
+      const cleanedFinal = finalText.trim();
+      if (cleanedFinal && !handledFinal) {
+        handledFinal = true;
+        options.onInterim?.('');
+        options.onResult(cleanedFinal);
       }
     };
 

@@ -28,16 +28,16 @@ export const AppGuideModal: React.FC<AppGuideModalProps> = ({ isOpen, onClose, o
   const guideSections = [
     {
       id: 'intro',
-      title: 'DAINIK परिचय',
+      title: 'Dainik हिसाब किताब परिचय',
       icon: <Smartphone size={18} className="text-[#3B26CC] dark:text-indigo-400" />,
       content: (
         <div className="space-y-3">
           <div className="p-4 rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-100 dark:border-indigo-900/60">
             <h4 className="text-base font-extrabold text-[#3B26CC] dark:text-indigo-300">
-              DAINIK में आपका स्वागत है!
+              Dainik हिसाब किताब में आपका स्वागत है!
             </h4>
             <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
-              DAINIK भारत का सम्पूर्ण ऑल-इन-वन दैनिक उत्पादकता ऐप है। यह बिना इंटरनेट के भी 100% ऑफ़लाइन काम करता है, ताकि आपका डेटा आपके फ़ोन में हमेशा सुरक्षित रहे।
+              Dainik हिसाब किताब भारत का सम्पूर्ण ऑल-इन-वन दैनिक उत्पादकता व हिसाब-किताब ऐप है। यह बिना इंटरनेट के भी 100% ऑफ़लाइन काम करता है, ताकि आपका डेटा आपके फ़ोन में हमेशा सुरक्षित रहे।
             </p>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
@@ -186,7 +186,7 @@ export const AppGuideModal: React.FC<AppGuideModalProps> = ({ isOpen, onClose, o
   const current = guideSections.find((s) => s.id === activeSection) || guideSections[0];
 
   return (
-    <Dialog isOpen={isOpen} onClose={onClose} title="DAINIK - कैसे उपयोग करें (User Guide)">
+    <Dialog isOpen={isOpen} onClose={onClose} title="Dainik हिसाब किताब - कैसे उपयोग करें (User Guide)">
       <div className="space-y-4">
         {/* Navigation chips */}
         <div className="flex gap-1.5 overflow-x-auto pb-2 scrollbar-none text-xs">

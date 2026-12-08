@@ -195,7 +195,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
   const qrSvgContainerRef = useRef<HTMLDivElement | null>(null);
 
   // --- PDF Tool States ---
-  const [pdfTitle, setPdfTitle] = useState('DAINIK दस्तावेज़');
+  const [pdfTitle, setPdfTitle] = useState('Dainik हिसाब किताब दस्तावेज़');
   const [pdfText, setPdfText] = useState('');
 
   // --- AI Assistant States ---
@@ -203,7 +203,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
   const [aiMessages, setAiMessages] = useState<{ role: 'user' | 'assistant'; text: string }[]>([
     {
       role: 'assistant',
-      text: 'नमस्ते! मैं आपका DAINIK AI सहायक हूँ। आप माइक से बोलकर या लिखकर हिंदी और अंग्रेजी में कोई भी सवाल पूछ सकते हैं।',
+      text: 'नमस्ते! मैं आपका Dainik हिसाब किताब AI सहायक हूँ। आप माइक से बोलकर या लिखकर हिंदी और अंग्रेजी में कोई भी सवाल पूछ सकते हैं।',
     },
   ]);
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -616,7 +616,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
         body: JSON.stringify({
           prompt: queryText,
           systemInstruction:
-            'You are DAINIK AI, a helpful Indian assistant fluent in Hindi and English. Provide precise, polite, and well-formatted answers.',
+            'You are Dainik हिसाब किताब AI, a helpful Indian assistant fluent in Hindi and English. Provide precise, polite, and well-formatted answers.',
         }),
       });
       const rawText = await res.text();
@@ -1301,7 +1301,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
                 <Bot size={24} />
               </div>
               <div>
-                <h3 className="text-base font-extrabold">DAINIK AI सहायक</h3>
+                <h3 className="text-base font-extrabold">Dainik हिसाब किताब AI सहायक</h3>
                 <p className="text-xs text-indigo-100">बोलकर पूछें या नीचे विकल्प चुनें</p>
               </div>
             </div>
@@ -1659,7 +1659,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
                 icon={<Download size={16} />}
                 className="w-full"
                 onClick={() => {
-                  const content = `${pdfTitle || 'DAINIK दस्तावेज़'}\n${'='.repeat(24)}\n\n${pdfText}`;
+                  const content = `${pdfTitle || 'Dainik हिसाब किताब दस्तावेज़'}\n${'='.repeat(24)}\n\n${pdfText}`;
                   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
                   const url = URL.createObjectURL(blob);
                   const link = document.createElement('a');
@@ -1679,7 +1679,7 @@ export const ToolsScreen: React.FC<ToolsScreenProps> = ({ initialSubTab = 'calcu
           {/* Clean printable container rendered only during print */}
           <div className="hidden print:block p-6 bg-white text-black">
             <h1 className="text-2xl font-bold pb-3 mb-4 border-b border-slate-300">
-              {pdfTitle || 'DAINIK दस्तावेज़'}
+              {pdfTitle || 'Dainik हिसाब किताब दस्तावेज़'}
             </h1>
             <div className="whitespace-pre-wrap text-sm leading-relaxed">
               {pdfText || '(दस्तावेज़ सामग्री खाली है)'}

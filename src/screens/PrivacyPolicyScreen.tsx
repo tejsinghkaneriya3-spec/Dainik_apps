@@ -54,7 +54,7 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
 
       {/* Title Card */}
       <Card className="p-6 bg-gradient-to-br from-[#3B26CC] to-[#241780] text-white space-y-2">
-        <h1 className="text-xl sm:text-2xl font-extrabold">DAINIK - कानूनी और गोपनीयता केंद्र</h1>
+        <h1 className="text-xl sm:text-2xl font-extrabold">Dainik हिसाब किताब - कानूनी और गोपनीयता केंद्र</h1>
         <p className="text-xs sm:text-sm text-indigo-100 leading-relaxed">
           Google Play Store दिशानिर्देशों के अनुरूप आपकी डेटा सुरक्षा, गोपनीयता नीति और उपयोग की शर्तों की पूरी जानकारी।
         </p>
@@ -99,7 +99,7 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
             <div>
               <h3 className="font-bold text-slate-900 dark:text-white text-sm mb-1.5">1. परिचय और ऑफ़लाइन-फर्स्ट सिद्धांत</h3>
               <p>
-                DAINIK ("हम", "ऐप") आपके व्यक्तिगत डेटा की गोपनीयता को सर्वोपरि मानता है। यह ऐप <strong>ऑफ़लाइन-फर्स्ट (Offline-First)</strong> आर्किटेक्चर पर आधारित है। आपके सभी नोट्स, टास्क (कार्य), दैनिक खर्च, खाता बुक के लेन-देन और दस्तावेज़ आपके डिवाइस के स्थानीय एन्क्रिप्टेड स्टोरेज (IndexedDB) में सुरक्षित रहते हैं।
+                Dainik हिसाब किताब ("हम", "ऐप") आपके व्यक्तिगत डेटा की गोपनीयता को सर्वोपरि मानता है। यह ऐप <strong>ऑफ़लाइन-फर्स्ट (Offline-First)</strong> आर्किटेक्चर पर आधारित है। आपके सभी नोट्स, टास्क (कार्य), दैनिक खर्च, खाता बुक के लेन-देन और दस्तावेज़ आपके डिवाइस के स्थानीय एन्क्रिप्टेड स्टोरेज (IndexedDB) में सुरक्षित रहते हैं।
               </p>
             </div>
 
@@ -163,14 +163,14 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
               <Scale size={20} className="text-[#3B26CC]" />
               नियम और कानूनी अस्वीकरण (Terms & Disclaimers)
             </h2>
-            <p className="text-[11px] text-slate-500 mt-1">DAINIK उपयोग की शर्तें और दायित्व सीमा</p>
+            <p className="text-[11px] text-slate-500 mt-1">Dainik हिसाब किताब उपयोग की शर्तें और दायित्व सीमा</p>
           </div>
 
           <div className="space-y-4">
             <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 space-y-2">
               <h3 className="font-bold text-amber-900 dark:text-amber-300 text-sm">1. वित्तीय रिकॉर्ड-कीपिंग अस्वीकरण</h3>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                DAINIK का खाता बुक (Khata Book), खर्च ट्रैकर और कैलकुलेटर विशुद्ध रूप से व्यक्तिगत और व्यावसायिक <strong>रिकॉर्ड-कीपिंग</strong> उपकरण हैं। यह कोई बैंक, NBFC या वित्तीय संस्थान नहीं है। ऐप कोई वास्तविक धन हस्तांतरण नहीं करता। उपयोगकर्ता अपने वित्तीय लेन-देन की सटीकता के लिए स्वयं जिम्मेदार हैं।
+                Dainik हिसाब किताब का खाता बुक (Khata Book), खर्च ट्रैकर और कैलकुलेटर विशुद्ध रूप से व्यक्तिगत और व्यावसायिक <strong>रिकॉर्ड-कीपिंग</strong> उपकरण हैं। यह कोई बैंक, NBFC या वित्तीय संस्थान नहीं है। ऐप कोई वास्तविक धन हस्तांतरण नहीं करता। उपयोगकर्ता अपने वित्तीय लेन-देन की सटीकता के लिए स्वयं जिम्मेदार हैं।
               </p>
             </div>
 
@@ -184,7 +184,7 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
             <div className="p-4 rounded-2xl bg-purple-50 dark:bg-purple-950/40 border border-purple-200 dark:border-purple-900/60 space-y-2">
               <h3 className="font-bold text-purple-900 dark:text-purple-300 text-sm">3. बौद्धिक संपदा (Intellectual Property)</h3>
               <p className="text-xs text-slate-600 dark:text-slate-300">
-                DAINIK ऐप के सभी डिजाइन, लोगो, कोड और यूआई कॉपीराइट सुरक्षित हैं। उपयोगकर्ता व्यक्तिगत और व्यावसायिक उपयोग के लिए इसका निःशुल्क आनंद ले सकते हैं।
+                Dainik हिसाब किताब ऐप के सभी डिजाइन, लोगो, कोड और यूआई कॉपीराइट सुरक्षित हैं। उपयोगकर्ता व्यक्तिगत और व्यावसायिक उपयोग के लिए इसका निःशुल्क आनंद ले सकते हैं।
               </p>
             </div>
           </div>
@@ -210,7 +210,7 @@ export const PrivacyPolicyScreen: React.FC<PrivacyPolicyScreenProps> = ({
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
               <h3 className="font-bold text-slate-900 dark:text-white text-sm">विधि 1: ऐप के भीतर से तुरंत हटाएं (अनुशंसित)</h3>
               <ol className="list-decimal pl-5 space-y-1 text-slate-600 dark:text-slate-300 text-xs">
-                <li>DAINIK ऐप खोलें और नीचे दिए गए <strong>प्रोफ़ाइल (Profile)</strong> टैब पर जाएं।</li>
+                <li>Dainik हिसाब किताब ऐप खोलें और नीचे दिए गए <strong>प्रोफ़ाइल (Profile)</strong> टैब पर जाएं।</li>
                 <li>नीचे स्क्रॉल करके <strong>"खाता और क्लाउड डेटा मिटाएं"</strong> या <strong>"सभी डेटा मिटाएं"</strong> बटन पर टैप करें।</li>
                 <li>पुष्टि करें। आपका स्थानीय डेटाबेस और क्लाउड प्रोफ़ाइल तुरंत स्थायी रूप से साफ़ कर दी जाएगी।</li>
               </ol>
