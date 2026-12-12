@@ -190,12 +190,17 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     );
   };
 
+  const isStandalonePwa =
+    !Capacitor.isNativePlatform() &&
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+
   const isMobileOrStandaloneWeb =
     !Capacitor.isNativePlatform() &&
     typeof window !== 'undefined' &&
     (/android|iphone|ipad|ipod|mobile/i.test(window.navigator.userAgent || '') ||
-      window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true);
+      isStandalonePwa);
 
   const isEmbeddedWebView =
     !Capacitor.isNativePlatform() &&
@@ -212,6 +217,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setTimeout(() => setCopiedDomain(false), 3000);
     } catch {
       showToast('error', `कृपया यह डोमेन कॉपी करें: ${host}`);
+    }
+  };
+
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('success', `${label} कॉपी हो गया!`);
+    } catch {
+      showToast('error', `${label}: ${text}`);
     }
   };
 
@@ -252,19 +266,34 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           });
         } catch (standardErr: unknown) {
           const elapsed = Date.now() - signInStartedAt;
-          const isQuickAutoCancel = isNativeCancelError(standardErr) && elapsed < 1200;
+          const isQuickAutoCancel = isNativeCancelError(standardErr) && elapsed < 3500;
           if (isNativeCancelError(standardErr) && !isQuickAutoCancel) {
             throw standardErr;
           }
-          loginRes = await SocialLogin.login({
-            provider: 'google',
-            options: {
-              style: 'bottom',
-              filterByAuthorizedAccounts: false,
-              autoSelectEnabled: false,
-              forcePrompt: true,
-            },
-          });
+          try {
+            loginRes = await SocialLogin.login({
+              provider: 'google',
+              options: {
+                style: 'bottom',
+                filterByAuthorizedAccounts: false,
+                autoSelectEnabled: false,
+                forcePrompt: true,
+              },
+            });
+          } catch (bottomErr: unknown) {
+            const stdMsg =
+              standardErr instanceof Error
+                ? standardErr.message
+                : (standardErr as { message?: string })?.message || '';
+            const btmMsg =
+              bottomErr instanceof Error
+                ? bottomErr.message
+                : (bottomErr as { message?: string })?.message || '';
+            if (stdMsg && btmMsg && stdMsg !== btmMsg) {
+              throw new Error(`${btmMsg} | Standard: ${stdMsg}`);
+            }
+            throw bottomErr || standardErr;
+          }
         }
 
         const idToken =
@@ -293,7 +322,59 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         );
       }
 
-      const cred = await signInWithPopup(auth, googleProvider);
+      const popupPromise = signInWithPopup(auth, googleProvider);
+      popupPromise.catch(() => {});
+
+      let cred;
+      if (isStandalonePwa) {
+        let settled = false;
+        let timeoutId: number | undefined;
+        let focusTimerId: number | undefined;
+        let rejectGuard!: (err: Error) => void;
+        const guardPromise = new Promise<never>((_, reject) => {
+          rejectGuard = reject;
+        });
+
+        const scheduleFocusCheck = () => {
+          if (settled || focusTimerId !== undefined) return;
+          focusTimerId = window.setTimeout(() => {
+            if (!settled && !auth.currentUser && document.visibilityState === 'visible') {
+              const err = new Error('Standalone PWA popup returned without completing login.');
+              (err as Error & { code?: string }).code = 'auth/popup-closed-by-user';
+              rejectGuard(err);
+            }
+          }, 3500);
+        };
+        const handleReturn = () => scheduleFocusCheck();
+        const handleVisibility = () => {
+          if (document.visibilityState === 'visible') {
+            scheduleFocusCheck();
+          }
+        };
+
+        window.addEventListener('focus', handleReturn);
+        document.addEventListener('visibilitychange', handleVisibility);
+        timeoutId = window.setTimeout(() => {
+          if (!settled && !auth.currentUser) {
+            const err = new Error('Login popup timed out in installed app.');
+            (err as Error & { code?: string }).code = 'auth/popup-closed-by-user';
+            rejectGuard(err);
+          }
+        }, 45000);
+
+        try {
+          cred = await Promise.race([popupPromise, guardPromise]);
+        } finally {
+          settled = true;
+          if (timeoutId !== undefined) window.clearTimeout(timeoutId);
+          if (focusTimerId !== undefined) window.clearTimeout(focusTimerId);
+          window.removeEventListener('focus', handleReturn);
+          document.removeEventListener('visibilitychange', handleVisibility);
+        }
+      } else {
+        cred = await popupPromise;
+      }
+
       setShowRedirectFallback(false);
       setUnauthorizedDomainHost(null);
       setAuthError(null);
@@ -311,8 +392,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       let msg = 'Google लॉगिन में समस्या आई। कृपया पुनः प्रयास करें।';
 
       if (code === 'auth/popup-closed-by-user') {
-        msg =
-          elapsed < 1800
+        msg = isStandalonePwa
+          ? 'इंस्टॉल किए गए PWA ऐप में Google पॉपअप पूरा नहीं हो सका। कृपया नीचे "Redirect से लॉगिन करें" आज़माएं या लिंक कॉपी करके Chrome/Safari ब्राउज़र में खोलें।'
+          : elapsed < 1800
             ? 'मोबाइल ब्राउज़र ने लॉगिन पॉपअप को अपने-आप बंद कर दिया। कृपया नीचे "Redirect से लॉगिन करें (Mobile / PWA)" बटन इस्तेमाल करें।'
             : 'लॉगिन पॉपअप पूरा होने से पहले बंद हो गया। यदि मोबाइल/PWA में पॉपअप काम न करे, तो नीचे "Redirect से लॉगिन करें" आज़माएं।';
         setShowRedirectFallback(true);
@@ -353,11 +435,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           setShowRedirectFallback(true);
         }
       } else if (Capacitor.isNativePlatform()) {
-        const shortDetail = rawMessage ? ` [${rawMessage.slice(0, 140)}]` : '';
+        const shortDetail = rawMessage ? ` [${rawMessage.slice(0, 180)}]` : '';
         if (isNativeCancelError(err)) {
           msg =
-            elapsed < 1800
-              ? `Android Google लॉगिन अपने-आप बंद हो गया। कृपया जांचें: (1) Firebase Console → Android App (com.dainik.app) में इस APK का Release/Debug SHA-1 जुड़ा हो, (2) फ़ोन में Google खाता और Google Play Services अपडेट हों।${shortDetail}`
+            elapsed < 3500
+              ? `Android Google लॉगिन अपने-आप बंद हो गया। कृपया जांचें: (1) Firebase Console → Android App (com.dainik.app) में इस APK का Release SHA-1 जुड़ा हो, (2) फ़ोन में Google खाता और Google Play Services अपडेट हों।${shortDetail}`
               : `Google लॉगिन रद्द कर दिया गया।${shortDetail}`;
         } else if (
           lowerMsg.includes('28444') ||
@@ -367,14 +449,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           lowerMsg.includes('error retrieving access token') ||
           lowerMsg.includes('getauthorizationresultfromintent') ||
           lowerMsg.includes('calling package') ||
+          lowerMsg.includes('nocredential') ||
           lowerMsg.includes('no credential') ||
+          lowerMsg.includes('unsupported') ||
           lowerMsg.includes('10:') ||
           lowerMsg.includes('16:') ||
           lowerMsg.includes('12500') ||
           lowerMsg.includes('reauth') ||
           lowerMsg.includes('sha')
         ) {
-          msg = `Android APK में Google लॉगिन के लिए Firebase Console → Project Settings → Your apps → Android App (com.dainik.app) में GitHub Actions Build Summary का SHA-1 जोड़ें, या फ़ोन में Google Play Services / Google खाता जांचें।${shortDetail}`;
+          msg = `Android APK में Google लॉगिन के लिए Firebase Console → Project Settings → Your apps → Android App (com.dainik.app) में GitHub Actions Build Summary का Release SHA-1 जोड़ें, या फ़ोन में Google Play Services / Google खाता जांचें।${shortDetail}`;
         } else if (rawMessage) {
           msg = `APK Google लॉगिन त्रुटि: ${rawMessage}`;
         }
@@ -761,6 +845,33 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 disabled={isAuthBusy}
               >
                 Redirect से लॉगिन करें (Mobile / PWA)
+              </Button>
+            )}
+            {(isStandalonePwa || isEmbeddedWebView) && typeof window !== 'undefined' && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full"
+                icon={<Copy size={13} />}
+                onClick={() => void handleCopyText(window.location.href, 'ऐप लिंक (Chrome/Safari हेतु)')}
+              >
+                लिंक कॉपी करके ब्राउज़र (Chrome/Safari) में खोलें
+              </Button>
+            )}
+            {Capacitor.isNativePlatform() && authError && (
+              <Button
+                size="sm"
+                variant="outline"
+                className="w-full"
+                icon={<Copy size={13} />}
+                onClick={() =>
+                  void handleCopyText(
+                    `com.dainik.app | ${authError}`,
+                    'त्रुटि विवरण'
+                  )
+                }
+              >
+                त्रुटि विवरण कॉपी करें (com.dainik.app)
               </Button>
             )}
           </div>

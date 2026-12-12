@@ -36,8 +36,20 @@ if (fs.existsSync(manifestPath)) {
     );
   }
 
+  if (!xml.includes('<queries>')) {
+    const queriesBlock = `    <queries>
+        <package android:name="com.google.android.gms" />
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>\n`;
+    xml = xml.replace('</manifest>', `${queriesBlock}</manifest>`);
+  }
+
   fs.writeFileSync(manifestPath, xml, 'utf8');
-  console.log(`✓ Android Manifest permissions & AdMob App ID (${adMobAppId}) verified`);
+  console.log(`✓ Android Manifest permissions, Play Services queries & AdMob App ID (${adMobAppId}) verified`);
 }
 
 // 2. Configure MainActivity for @capgo/capacitor-social-login
@@ -348,7 +360,52 @@ if (fs.existsSync(googleProviderPath)) {
     patched = true;
   }
 
-  // 9c. Preserve valid idToken if secondary getAuthorizationClient fails or is canceled (Firebase only needs idToken)
+  // 9c. Fast-path ONLINE mode with default scopes directly from GoogleIdTokenCredential (Firebase Auth only needs idToken)
+  const oldAuthStart = `                    GoogleIdTokenCredential googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.getData());
+                    ListenableFuture<AuthorizationResult> future = getAuthorizationResult(forceRefreshToken);`;
+  const newAuthStart = `                    GoogleIdTokenCredential googleIdTokenCredential = GoogleIdTokenCredential.createFrom(credential.getData());
+                    String extractedIdToken = googleIdTokenCredential.getIdToken();
+                    boolean hasCustomScopes = this.scopes != null && this.scopes.length > 3;
+                    if (GoogleProvider.this.mode == GoogleProviderLoginType.ONLINE && !hasCustomScopes && extractedIdToken != null && !extractedIdToken.isEmpty()) {
+                        JSObject accessTokenObj = new JSObject();
+                        accessTokenObj.put("token", "");
+                        resultObj.put("accessToken", accessTokenObj);
+                        resultObj.put("profile", user);
+                        resultObj.put("idToken", extractedIdToken);
+                        resultObj.put("responseType", "online");
+                        response.put("result", resultObj);
+                        persistState(extractedIdToken, "");
+                        call.resolve(response);
+                        return;
+                    }
+                    ListenableFuture<AuthorizationResult> future = getAuthorizationResult(forceRefreshToken);`;
+  if (gp.includes(oldAuthStart)) {
+    gp = gp.replace(oldAuthStart, newAuthStart);
+    patched = true;
+  }
+
+  // 9d. Also preserve valid idToken if secondary getAuthorizationClient returns null accessToken or throws
+  const oldNullAccessToken = `                                        } else {
+                                            call.reject("Failed to get access token");
+                                        }`;
+  const newNullAccessToken = `                                        } else if (googleIdTokenCredential.getIdToken() != null && !googleIdTokenCredential.getIdToken().isEmpty()) {
+                                            JSObject accessTokenObj = new JSObject();
+                                            accessTokenObj.put("token", "");
+                                            resultObj.put("accessToken", accessTokenObj);
+                                            resultObj.put("profile", user);
+                                            resultObj.put("idToken", googleIdTokenCredential.getIdToken());
+                                            resultObj.put("responseType", "online");
+                                            response.put("result", resultObj);
+                                            persistState(googleIdTokenCredential.getIdToken(), "");
+                                            call.resolve(response);
+                                        } else {
+                                            call.reject("Failed to get access token");
+                                        }`;
+  if (gp.includes(oldNullAccessToken)) {
+    gp = gp.replace(oldNullAccessToken, newNullAccessToken);
+    patched = true;
+  }
+
   const oldCatch = `                                } catch (Exception e) {
                                     call.reject("Error retrieving access token: " + e.getMessage());
                                 }`;
@@ -363,6 +420,7 @@ if (fs.existsSync(googleProviderPath)) {
                                             resultObj.put("idToken", googleIdTokenCredential.getIdToken());
                                             resultObj.put("responseType", "online");
                                             response.put("result", resultObj);
+                                            persistState(googleIdTokenCredential.getIdToken(), "");
                                             call.resolve(response);
                                             return;
                                         } catch (Exception resolveErr) {
@@ -377,9 +435,64 @@ if (fs.existsSync(googleProviderPath)) {
     patched = true;
   }
 
+  // 9e. Guard null future in handleAuthorizationIntent (e.g., Activity recreation)
+  const oldFutureLookup = `        CallbackToFutureAdapter.Completer<AuthorizationResult> future = futuresList.get(futureIndex);
+
+        try {`;
+  const newFutureLookup = `        CallbackToFutureAdapter.Completer<AuthorizationResult> future = futuresList.get(futureIndex);
+        if (future == null) {
+            Log.w(LOG_TAG, "Authorization future is null for requestCode: " + requestCode);
+            return;
+        }
+
+        try {`;
+  if (gp.includes(oldFutureLookup)) {
+    gp = gp.replace(oldFutureLookup, newFutureLookup);
+    patched = true;
+  }
+
+  // 9f. Include CredentialManager exception class name in rejection messages for accurate diagnostics
+  const oldSignInErrorEnd = `                } else {
+                    call.reject("Google Sign-In failed: " + e.getMessage());
+                }
+            }
+        } else {
+            call.reject("Google Sign-In failed: " + e.getMessage());
+        }`;
+  const newSignInErrorEnd = `                } else {
+                    call.reject("Google Sign-In failed [" + e.getClass().getSimpleName() + "]: " + e.getMessage());
+                }
+            }
+        } else {
+            call.reject("Google Sign-In failed [" + e.getClass().getSimpleName() + "]: " + e.getMessage());
+        }`;
+  if (gp.includes(oldSignInErrorEnd)) {
+    gp = gp.replace(oldSignInErrorEnd, newSignInErrorEnd);
+    patched = true;
+  }
+
+  // 9g. Ensure rawLogout always clears local GoogleProvider state even if clearCredentialStateAsync errors
+  const oldLogoutError = `                @Override
+                public void onError(@NonNull ClearCredentialException e) {
+                    Log.e(LOG_TAG, "Failed to clear credential state", e);
+                    handler.onError(e);
+                }`;
+  const newLogoutError = `                @Override
+                public void onError(@NonNull ClearCredentialException e) {
+                    Log.w(LOG_TAG, "clearCredentialStateAsync warning, clearing local state anyway", e);
+                    context.getSharedPreferences(SHARED_PREFERENCE_NAME, Context.MODE_PRIVATE).edit().clear().apply();
+                    GoogleProvider.this.accessToken = null;
+                    GoogleProvider.this.idToken = null;
+                    handler.onResult(null);
+                }`;
+  if (gp.includes(oldLogoutError)) {
+    gp = gp.replace(oldLogoutError, newLogoutError);
+    patched = true;
+  }
+
   if (patched) {
     fs.writeFileSync(googleProviderPath, gp, 'utf8');
-    console.log('✓ GoogleProvider.java patched for Activity context, filterByAuthorizedAccounts=false, and idToken fallback');
+    console.log('✓ GoogleProvider.java patched for direct ONLINE idToken login, null-safe intents, diagnostics & logout');
   } else {
     console.log('✓ GoogleProvider.java already patched or up to date');
   }
